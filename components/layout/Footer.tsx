@@ -136,12 +136,9 @@ export default function Footer() {
               </a>
             </div>
 
-            {/* Col 2 (far right) — Follow Us, the podcast, then support; the
-                outline hugs the content per Jennifer's 8-17-26 feedback. */}
+            {/* Col 2 (far right) — Follow Us, the podcast, then support. The
+                white outline around this stack was removed 11-27-26 (Jason). */}
             <div className="footer-col--end" style={{
-              border: '1.5px solid #ffffff',
-              borderRadius: 'var(--radius-lg)',
-              padding: '1.25rem 1.75rem 1.35rem',
               display: 'flex', flexDirection: 'column', gap: '1.25rem',
               alignItems: 'center',
             }}>
