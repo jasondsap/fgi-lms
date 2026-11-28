@@ -31,6 +31,49 @@ interface Props {
 }
 
 /**
+ * What "Load More" had accumulated, per grid, for the life of the tab.
+ *
+ * Coming Back from a resource is a client-side navigation: Next's router
+ * replays the page it cached when the visitor first arrived — the first 12
+ * cards — and never asks the server again, so the `?loaded=N` stamp in the URL
+ * is not read (Jennifer, still happening 9-2-26: Back landed on the first
+ * page's footer and she had to click Load More again). The server only sees
+ * the stamp on a full page load. This cache covers the client-side case: the
+ * grid remounts with everything that was on screen, in the same render the
+ * router does for Back, so the browser's own scroll restoration finds the
+ * page tall enough and puts the visitor where they were.
+ *
+ * Module scope, not sessionStorage: it is empty on a full page load (where
+ * the server has already rendered pages 1..N from the stamp), so the first
+ * client render always matches the server's HTML.
+ */
+const loadedCache = new Map<string, { items: Resource[]; page: number }>();
+
+/** Path + filters, order-independent, without the position params. */
+function gridKey(pathname: string, query: string): string {
+  const qs = new URLSearchParams(query);
+  qs.delete('page');
+  qs.delete('loaded');
+  qs.sort();
+  return `${pathname.replace(/\/+$/, '') || '/'}?${qs.toString()}`;
+}
+
+/**
+ * The accumulated list to remount with, or null. Only when the address bar is
+ * this very grid at the stamped depth — i.e. the visitor came Back (or Forward)
+ * to the history entry Load More stamped. A fresh visit to the library, or a
+ * filter change, has no matching stamp and starts at page 1 as usual.
+ */
+function restoreFor(key: string, startPage: number) {
+  if (typeof window === 'undefined') return null;
+  const hit = loadedCache.get(key);
+  if (!hit || hit.page <= startPage) return null;
+  if (gridKey(window.location.pathname, window.location.search) !== key) return null;
+  const stamped = parseInt(new URLSearchParams(window.location.search).get('loaded') ?? '', 10);
+  return stamped === hit.page ? hit : null;
+}
+
+/**
  * Resource grid with an append-style "Load More" (matching PsychArmor) instead
  * of paging that replaces the results.
  *
@@ -44,9 +87,12 @@ export default function ResourceGrid({
   initial, startPage, perPage, apiQuery, fallbackBase, fallbackQuery, total,
   basePath = '', naadacPill, completedIds = [],
 }: Props) {
-  const [items, setItems] = useState<Resource[]>(initial);
+  const cacheKey = gridKey(fallbackBase, fallbackQuery);
+  // Read once, on mount — see loadedCache.
+  const [restored] = useState(() => restoreFor(cacheKey, startPage));
+  const [items, setItems] = useState<Resource[]>(restored?.items ?? initial);
   const completed = new Set(completedIds);
-  const [page, setPage] = useState(startPage);
+  const [page, setPage] = useState(restored?.page ?? startPage);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,16 +117,17 @@ export default function ResourceGrid({
       const res = await fetch(`/api/resources?${qs.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setItems((prev) => {
-        // Belt-and-braces against a resource landing on two pages.
-        const seen = new Set(prev.map((r) => r.id));
-        return [...prev, ...(data.resources ?? []).filter((r: Resource) => !seen.has(r.id))];
-      });
+      // Belt-and-braces against a resource landing on two pages. `items` is
+      // current here: the `loading` guard above allows one request at a time.
+      const seen = new Set(items.map((r) => r.id));
+      const merged = [...items, ...(data.resources ?? []).filter((r: Resource) => !seen.has(r.id))];
+      setItems(merged);
       setPage(next);
-      // Stamp the depth into the URL (no navigation) so coming Back from a
-      // card server-renders everything that was on screen and the browser
-      // can restore the scroll position (user ask, 8-31-26). Keep Next's
-      // history state or the router loses its scroll bookkeeping.
+      loadedCache.set(cacheKey, { items: merged, page: next });
+      // Stamp the depth into the URL (no navigation). A full page load of
+      // this entry server-renders pages 1..N from it (8-31-26); a client-side
+      // Back matches it against loadedCache above. Keep Next's history state
+      // or the router loses its scroll bookkeeping.
       try {
         const url = new URL(window.location.href);
         url.searchParams.set('loaded', String(next));
