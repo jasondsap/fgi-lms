@@ -188,7 +188,20 @@ export interface ResourceListParams {
   match?: 'any' | 'all'; // any category match vs all categories must match
   /** Server-only: include `internal` rows (admins / the tenant's own admins). */
   includeInternal?: boolean;
+  /**
+   * Staff Only filter (11-27-26): keep only rows tagged Public, Private or
+   * Internal. Honoured only alongside `includeInternal` — ignored for learners.
+   */
+  visibility?: VisibilityFilter[];
 }
+
+/** The Staff Only filter group — values of the `visibility` query param. */
+export const VISIBILITY_FILTER_LABELS = {
+  public:   'Public',
+  private:  'Private',
+  internal: 'Internal',
+} as const;
+export type VisibilityFilter = keyof typeof VISIBILITY_FILTER_LABELS;
 
 export interface ResourceListResponse {
   resources: Resource[];
@@ -293,7 +306,7 @@ export const TOPIC_TAG_LABELS: Record<TopicTag, string> = {
  * (`?collection=required-videos`) rather than a resource type.
  */
 export interface FilterItemSpec {
-  param: 'type' | 'audience' | 'topic' | 'collection';
+  param: 'type' | 'audience' | 'topic' | 'collection' | 'visibility';
   value: string;
   label: string;
   /** Render only on a tenant portal (the portals' "Documents" checkbox). */

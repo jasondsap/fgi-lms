@@ -8,7 +8,7 @@ import { requireSignIn } from '@/lib/lockdown';
 import { getCompletedResourceIds } from '@/lib/progress';
 import { canSeeInternal, getViewer } from '@/lib/viewer';
 import { getPublicResources } from '@/lib/resources';
-import { filterQuery, loadedPages } from '@/lib/query';
+import { filterQuery, loadedPages, parseVisibility } from '@/lib/query';
 import type { ResourceListParams, ResourceType, AudienceTag, TopicTag } from '@/types';
 
 // Resource Type is a multi-select in the sidebar, so this arrives as a string
@@ -54,6 +54,9 @@ export default async function LibraryPage({ searchParams }: PageProps) {
   }
 
   params.includeInternal = canSeeInternal(await getViewer(), 'fgi');
+  // Staff Only filter — the sidebar group and the filter itself are both
+  // limited to viewers who may see internal items (FGI staff and admins).
+  params.visibility = parseVisibility(searchParams.visibility);
   const data = await getPublicResources(params);
   const query = filterQuery(searchParams);
   const session = await getSession();
@@ -63,7 +66,7 @@ export default async function LibraryPage({ searchParams }: PageProps) {
     <div className="gutter" style={{ background: '#ffffff', paddingTop: '2rem', paddingBottom: '4rem' }}>
       <div className="library-layout" style={{ maxWidth: 'var(--max-width)', margin: '0 auto' }}>
         <Suspense fallback={<div style={{ width: '220px', flexShrink: 0 }} />}>
-          <FilterSidebar total={data.total} targetPath="/library" />
+          <FilterSidebar total={data.total} targetPath="/library" staffFilters={params.includeInternal} />
         </Suspense>
 
         <div style={{ flex: 1, minWidth: 0 }}>

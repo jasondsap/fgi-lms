@@ -1,3 +1,5 @@
+import { VISIBILITY_FILTER_LABELS, type VisibilityFilter } from '@/types';
+
 /**
  * Flatten Next.js `searchParams` into a query string, dropping `page` and
  * `loaded` (the Load-More depth stamp, 8-31-26 — position state, not a filter).
@@ -23,6 +25,17 @@ export function filterQuery(
     if (v !== undefined && !qs.has(k)) qs.set(k, v);
   }
   return qs.toString();
+}
+
+/**
+ * The Staff Only filter (`?visibility=public|private|internal`, multi-value):
+ * only the three known values survive, so nothing else reaches the query
+ * builder. Whether the viewer may use it is decided in getPublicResources.
+ */
+export function parseVisibility(v: string | string[] | undefined): VisibilityFilter[] | undefined {
+  const picked = (Array.isArray(v) ? v : v ? [v] : [])
+    .filter((x): x is VisibilityFilter => x in VISIBILITY_FILTER_LABELS);
+  return picked.length > 0 ? [...new Set(picked)] : undefined;
 }
 
 /**

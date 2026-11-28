@@ -138,7 +138,12 @@ export async function getPublicResources(
       // real typo matches all score ≥ 0.50.
       // Trigram tolerance only from four letters up: "DEI" at 0.45 matched
       // De-escalation, Deflection and Delegation (10-12-26).
-      const wordConds = words.map((w) => `(${searchVariants(w).map((v) => {
+      // Filler words (11-27-26): "to", "a", "the", "how"… are dropped by the
+      // English parser, so their query is empty and can never match — which
+      // made "How to Select a Site", typed exactly as titled, return nothing.
+      // A word whose query is empty (numnode = 0) now passes instead of
+      // vetoing the whole search.
+      const wordConds = words.map((w) => `(numnode(plainto_tsquery('english', ${bind(w)})) = 0 OR ${searchVariants(w).map((v) => {
         const ph = bind(v);
         const fuzzy = v.length >= 4
           ? ` OR word_similarity(${ph}, title || ' ' || array_to_string(search_keywords, ' ')) > 0.45` : '';
@@ -153,15 +158,22 @@ export async function getPublicResources(
       // level, relevance blends the types: weighted full-text rank (title >
       // keywords > description), with trigram title similarity breaking ties
       // for typo-only matches.
-      const titleHit = words.flatMap((w) => searchVariants(w)).map((v) => {
+      //
+      // Several words (11-27-26): the title band used to be "ANY searched word
+      // is in the title", so "recovery housing" put every title containing
+      // "recovery" in the top band and the band stopped meaning anything. The
+      // bands are now the NUMBER of searched words found in the title — all of
+      // them first, then fewer, then none — each band in hierarchy order. One
+      // word behaves exactly as before (in the title, or not).
+      const titleCount = words.map((w) => `(CASE WHEN ${searchVariants(w).map((v) => {
         const ph = bind(v);
         const fuzzy = v.length >= 4 ? ` OR word_similarity(${ph}, title) > 0.45` : '';
         return `to_tsvector('english', coalesce(title, '')) @@ plainto_tsquery('english', ${ph})${fuzzy}`;
-      }).join(' OR ');
+      }).join(' OR ')} THEN 1 ELSE 0 END)`).join(' + ');
       const qph = bind(search);
       // An exact ID hit outranks everything, including the tier.
       const idRank = idClause ? `CASE WHEN ${idClause} THEN 0 ELSE 1 END ASC, ` : '';
-      searchRank = `${idRank}CASE WHEN (${titleHit}) THEN 0 ELSE 1 END ASC, ${TIER_SQL} ASC,
+      searchRank = `${idRank}(${titleCount}) DESC, ${TIER_SQL} ASC,
         (ts_rank_cd(
           setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
           setweight(to_tsvector('english', array_to_string(search_keywords, ' ')), 'B') ||
@@ -228,11 +240,35 @@ export async function getPublicResources(
         params.includeInternal ? '' : ' AND rv.internal = FALSE'}
     )`);
 
+  // Staff Only filter (11-27-26, Jennifer): Public / Private / Internal each
+  // bring up only the rows tagged that way; ticking several is a union, like
+  // the other groups. "Internal" means internal on THIS surface (the same test
+  // the INTERNAL pill uses); "Public" is neither. Applied only for viewers who
+  // may see internal rows — a learner adding ?visibility= to the URL gets the
+  // ordinary library. The fragments are constants; only the surface is bound.
+  const visArr = params.includeInternal ? (params.visibility ?? []) : [];
+  if (visArr.length > 0) {
+    const INTERNAL_HERE = `(internal OR EXISTS (
+        SELECT 1 FROM resource_visibility rv
+        JOIN tenants t ON t.id = rv.tenant_id
+        WHERE rv.resource_id = resources.id AND t.slug = ${surfacePh} AND rv.internal
+      ))`;
+    const VISIBILITY_CLAUSES: Record<string, string> = {
+      internal: INTERNAL_HERE,
+      private:  PRIVATE_SQL,
+      public:   `NOT ${INTERNAL_HERE} AND NOT ${PRIVATE_SQL}`,
+    };
+    const picked = visArr.filter((v) => v in VISIBILITY_CLAUSES);
+    if (picked.length > 0) {
+      conditions.push(`(${picked.map((v) => `(${VISIBILITY_CLAUSES[v]})`).join(' OR ')})`);
+    }
+  }
+
   // A visitor who hasn't searched or ticked a filter gets the stratified view;
   // anyone who has expressed intent gets newest-first, which is what they want.
   // `tenant` is the surface, not a user filter, so it doesn't count here.
   const isDefaultView = typeArr.length === 0 && !search && !duration
-    && audienceArr.length === 0 && topicArr.length === 0 && !slugArr;
+    && audienceArr.length === 0 && topicArr.length === 0 && !slugArr && visArr.length === 0;
 
   // A video-only filter (the tenants' "Required Videos") is a certification
   // sequence, not a feed: the CORR/SCARR series must list Part 1 → 7, and all
@@ -240,14 +276,16 @@ export async function getPublicResources(
   // return them in arbitrary id order. The part number is parsed off the
   // title; non-series videos sort after the parts. Hardcoded SQL fragment —
   // no user input reaches it (see the DURATION_CLAUSES rule).
-  const videoSort = !isDefaultView && typeArr.length === 1 && typeArr[0] === 'video'
+  // Not while searching (11-27-26): a keyword search inside the Videos or
+  // Podcasts filter ranks by the search, not by part / episode number.
+  const videoSort = !isDefaultView && !search && typeArr.length === 1 && typeArr[0] === 'video'
     ? `(substring(title from '^Part ([0-9]+)'))::int ASC NULLS LAST, title ASC, `
     : '';
 
   // Podcasts read as a series too: Trailer, then the Opening Episode, then
   // numbered episodes in order (Jason, 8-23). Same hardcoded-fragment rule as
   // videoSort — no user input reaches this string.
-  const podcastSort = !isDefaultView && typeArr.length === 1 && typeArr[0] === 'podcast'
+  const podcastSort = !isDefaultView && !search && typeArr.length === 1 && typeArr[0] === 'podcast'
     ? `CASE WHEN title ILIKE 'Trailer:%' THEN 0
             WHEN title ILIKE 'Opening Episode%' THEN 1
             ELSE 2 END ASC,

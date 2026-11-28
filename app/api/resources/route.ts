@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPublicResources } from '@/lib/resources';
 import { getTenantConfig } from '@/lib/tenants';
 import { canSeeInternal, getViewer } from '@/lib/viewer';
+import { parseVisibility } from '@/lib/query';
 import type { ResourceListParams } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -27,6 +28,8 @@ export async function GET(request: NextRequest) {
     if (type.length)     params.type     = type     as any;
     if (audience.length) params.audience = audience as any;
     if (topic.length)    params.topic    = topic    as any;
+    // Staff Only filter — ignored downstream unless the viewer may see internal rows.
+    params.visibility = parseVisibility(searchParams.getAll('visibility'));
 
     // A tenant's curated collection (?collection=post-certification&tenant=scarr)
     // resolves to its slug list from the tenant config — the list itself never

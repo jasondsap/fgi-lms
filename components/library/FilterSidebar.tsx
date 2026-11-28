@@ -3,6 +3,7 @@ import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   RESOURCE_TYPE_LABELS, AUDIENCE_TAG_LABELS, TOPIC_TAG_LABELS, FILTER_GROUPS,
+  VISIBILITY_FILTER_LABELS,
 } from '@/types';
 
 interface Props {
@@ -29,6 +30,12 @@ interface Props {
   /** Portal-only: Resource Type values shown despite `excludeOnTenant`
       (TenantV3.filterExtraTypes — Colorado's guidebook option, 11-9-26). */
   extraTypes?: string[];
+  /**
+   * FGI library, staff and admins only (Jennifer, 11-27-26): adds the
+   * "Staff Only" group — Public / Private / Internal. The server decides
+   * who gets it (canSeeInternal) and ignores the param for everyone else.
+   */
+  staffFilters?: boolean;
 }
 
 /**
@@ -116,7 +123,7 @@ function CheckItem({ label, checked, onChange }: { label: string; checked: boole
 
 export default function FilterSidebar({
   total, targetPath, isTenant = false, fgiLibraryHref, fgiLibraryLabel, fgiLibraryNewTab = false,
-  alwaysOpen = false, extraTypes,
+  alwaysOpen = false, extraTypes, staffFilters = false,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -190,9 +197,10 @@ export default function FilterSidebar({
     audience:   searchParams.getAll('audience'),
     topic:      searchParams.getAll('topic'),
     collection: searchParams.getAll('collection'),
+    visibility: searchParams.getAll('visibility'),
   };
   const hasFilters = active.type.length || active.audience.length || active.topic.length
-    || active.collection.length || searchParams.get('duration');
+    || active.collection.length || active.visibility.length || searchParams.get('duration');
 
   // Normalise every item to {param, value, label} so a group can mix its own
   // facet with a collection checkbox (the tenants' "Required Videos").
@@ -214,9 +222,16 @@ export default function FilterSidebar({
       return { title: g.title, items };
     })
     .filter(g => g.items.length > 0);
+  if (staffFilters) {
+    groups.push({
+      title: 'Staff Only',
+      items: Object.entries(VISIBILITY_FILTER_LABELS)
+        .map(([value, label]) => ({ param: 'visibility', value, label })),
+    });
+  }
 
   const activeCount = active.type.length + active.audience.length + active.topic.length
-    + active.collection.length;
+    + active.collection.length + active.visibility.length;
 
   return (
     <>
