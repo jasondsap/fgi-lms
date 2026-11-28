@@ -199,10 +199,18 @@ function build(
     );
   }
 
-  // Evaluations (alias `e`) take the item filter and the date range — as the
-  // date the evaluation was submitted — and have no completion status.
+  // Evaluations (alias `e`) take the item filter, the library and the date
+  // range — as the date the evaluation was submitted — and have no completion
+  // status. Library (11-27-26): the 10-12 filter only reached Users/Progress,
+  // so "This portal only" still listed evaluations of Fletcher Group Library
+  // items. An evaluation whose item has since been removed (no resource_id)
+  // stays with the portal rather than vanishing from every view.
   if (mode === 'evals') {
     if (f.items.length) itemConds.push(`e.resource_id = ANY(${bind(f.items)}::uuid[])`);
+    const EVAL_ON_PORTAL = `EXISTS (SELECT 1 FROM resource_visibility rv JOIN tenants t ON t.id = rv.tenant_id
+                            WHERE rv.resource_id = e.resource_id AND t.slug = $1)`;
+    if (f.library === 'portal') itemConds.push(`(e.resource_id IS NULL OR ${EVAL_ON_PORTAL})`);
+    if (f.library === 'fgi') itemConds.push(`(e.resource_id IS NOT NULL AND NOT ${EVAL_ON_PORTAL})`);
     if (f.from || f.to) {
       const col = f.dateField === 'created' ? 'u.created_at' : 'e.created_at';
       if (f.from) itemConds.push(`${col} >= ${bind(f.from)}::date`);

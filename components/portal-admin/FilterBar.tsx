@@ -90,7 +90,12 @@ export default function FilterBar({
           key={`item:${filters.items.join(',')}`}
           name="item" label="Items" accent={accent} searchable
           selected={filters.items}
-          options={items.map((i) => ({
+          // The picker follows the Library setting (11-27-26): on "This portal
+          // only" it no longer offers Fletcher Group Library items. An item
+          // that is already ticked stays listed so it can be unticked.
+          options={items.filter((i) => filters.items.includes(i.id)
+            || filters.library === 'all'
+            || (filters.library === 'portal') === i.on_portal).map((i) => ({
             value: i.id,
             label: i.title,
             hint: [
@@ -102,18 +107,15 @@ export default function FilterBar({
         />
       </div>
 
-      {evals ? (
-        <input type="hidden" name="library" value={filters.library} />
-      ) : (
-        <label style={LABEL}>
-          Library
-          <select name="library" defaultValue={filters.library} style={FIELD}>
-            <option value="portal">This portal only</option>
-            <option value="all">Portal + Fletcher Group Library</option>
-            <option value="fgi">Fletcher Group Library only</option>
-          </select>
-        </label>
-      )}
+      {/* On every tab, Evaluations included (11-27-26). */}
+      <label style={LABEL}>
+        Library
+        <select name="library" defaultValue={filters.library} style={FIELD}>
+          <option value="portal">This portal only</option>
+          <option value="all">Portal + Fletcher Group Library</option>
+          <option value="fgi">Fletcher Group Library only</option>
+        </select>
+      </label>
 
       {evals ? (
         // An evaluation has no completion status; carry the value so it is
