@@ -13,6 +13,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { TICKET_CATEGORIES, TICKET_PRIORITIES, PRIORITY_LABEL } from '@/lib/support';
 import { createTicketAction } from './support-actions';
+import { ImagePicker, useTicketImages } from './TicketImages';
 
 const FIELD: React.CSSProperties = {
   width: '100%', padding: '9px 12px', fontSize: '14px', fontFamily: 'inherit',
@@ -41,10 +42,12 @@ export default function ReportProblemModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [doneId, setDoneId] = useState<string | null>(null);
+  const pics = useTicketImages();
 
   if (!open) return null;
 
   const reset = () => {
+    pics.clear();
     setTitle(''); setCategory(''); setPriority('normal'); setDescription('');
     setError(''); setDoneId(null); setSubmitting(false);
   };
@@ -55,6 +58,7 @@ export default function ReportProblemModal({
     if (!title.trim()) { setError('Please add a short title.'); return; }
     if (!category) { setError('Please choose a category.'); return; }
     if (!description.trim()) { setError('Please add your question or describe what happened.'); return; }
+    if (pics.uploading) { setError('An image is still uploading — one moment.'); return; }
 
     setSubmitting(true);
     try {
@@ -65,6 +69,7 @@ export default function ReportProblemModal({
         description: description.trim(),
         pageUrl: window.location.href,
         browserInfo: `${navigator.userAgent} ${window.innerWidth}x${window.innerHeight}`,
+        attachmentIds: pics.ids,
       });
       if ('error' in result) {
         setError(result.error);
@@ -104,7 +109,7 @@ export default function ReportProblemModal({
           background: 'var(--fgi-navy)', color: '#fff', padding: '13px 18px',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         }}>
-          <div style={{ fontWeight: 700, fontSize: '16px' }}>Ask a Question or Report a Problem</div>
+          <div style={{ fontWeight: 700, fontSize: '16px' }}>Question, Problem, or Feedback</div>
           <button
             onClick={close}
             aria-label="Close"
@@ -194,10 +199,12 @@ export default function ReportProblemModal({
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                onPaste={pics.onPaste}
                 rows={5}
-                placeholder="Ask your question, or tell us what happened — for problems, steps to reproduce help us fix it faster."
+                placeholder="Ask your question, tell us what happened, or share your feedback. For problems, the steps you took help us fix it faster."
                 style={{ ...FIELD, resize: 'vertical' }}
               />
+              <div style={{ marginTop: '8px' }}><ImagePicker state={pics} /></div>
             </div>
 
             {error && (
@@ -244,7 +251,7 @@ export default function ReportProblemModal({
 
 /** Filled launcher button + the modal it opens. */
 export function ReportProblemButton({
-  basePath = '', accent = 'var(--fgi-blue)', label = 'Question / Problem',
+  basePath = '', accent = 'var(--fgi-blue)', label = 'Question / Problem / Feedback',
 }: { basePath?: string; accent?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   return (

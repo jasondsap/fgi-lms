@@ -23,10 +23,10 @@ import {
   parseFilters, type PortalFilters,
 } from '@/lib/portal-admin';
 import {
-  evaluationsTable, progressTable, tableToCsv, tableToXlsx, usersTable, type ReportTable,
+  evaluationsTable, pickColumns, progressTable, tableToCsv, tableToXlsx, usersTable, type ReportTable,
 } from '@/lib/portal-admin-export';
 import { getPortalSurface } from '@/lib/portal-surfaces';
-import { USER_ROLE_LABELS, type UserRole } from '@/types';
+import { RESOURCE_TYPE_LABELS, USER_ROLE_LABELS, type ResourceType, type UserRole } from '@/types';
 
 export const REPORT_KINDS = [
   { value: 'users', label: 'Users' },
@@ -164,13 +164,14 @@ export function filtersForSend(r: SavedReport, runAt: Date): PortalFilters {
 export async function buildReportTable(
   portal: string, portalName: string, report: ReportKind, filters: PortalFilters, onlyUserId?: string,
 ): Promise<ReportTable> {
-  if (report === 'evaluations') {
-    return evaluationsTable(await listPortalEvaluations(portal, filters, 20000, onlyUserId), portalName);
-  }
-  if (report === 'progress') {
-    return progressTable(await listPortalProgress(portal, filters, 20000, onlyUserId), portalName);
-  }
-  return usersTable(await listPortalUsers(portal, filters, 5000, onlyUserId));
+  // Every download and emailed report comes through here, so the column
+  // choice (filters.cols) is applied in one place.
+  const full = report === 'evaluations'
+    ? evaluationsTable(await listPortalEvaluations(portal, filters, 20000, onlyUserId), portalName)
+    : report === 'progress'
+      ? progressTable(await listPortalProgress(portal, filters, 20000, onlyUserId), portalName)
+      : usersTable(await listPortalUsers(portal, filters, 5000, onlyUserId));
+  return pickColumns(full, filters.cols);
 }
 
 /** Plain-language filter summary for the saved-reports list and the email body. */
@@ -182,6 +183,8 @@ export function describeFilters(f: PortalFilters, report: ReportKind): string[] 
   if (f.zips.length) out.push(`Zip ${f.zips.join(', ')}`);
   if (f.roles.length) out.push(`I am a: ${f.roles.map((r) => USER_ROLE_LABELS[r as UserRole] ?? r).join(' or ')}`);
   if (f.items.length) out.push(`${f.items.length} selected item${f.items.length === 1 ? '' : 's'}`);
+  if (f.types.length) out.push(`Type: ${f.types.map((t) => RESOURCE_TYPE_LABELS[t as ResourceType] ?? t).join(' or ')}`);
+  if (f.cols.length) out.push(`${f.cols.length} chosen column${f.cols.length === 1 ? '' : 's'} in the file`);
   if (f.status && report !== 'evaluations') out.push(f.status === 'completed' ? 'Completed' : 'In progress');
   if (f.from || f.to) {
     const field = report === 'evaluations' && f.dateField !== 'created'

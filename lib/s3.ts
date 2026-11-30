@@ -101,6 +101,15 @@ export async function getObjectBytes(
   }
 }
 
+/**
+ * Server-side upload of a small object (ticket images, 11-29-26). The bytes
+ * arrive in a route handler and are capped there, so this needs no bucket
+ * CORS rule — unlike the browser PUTs above.
+ */
+export async function putObject(s3Key: string, bytes: Uint8Array, contentType: string): Promise<void> {
+  await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: s3Key, Body: bytes, ContentType: contentType }));
+}
+
 /** Remove one object. Used only when an admin deletes a draft they made. */
 export async function deleteObject(s3Key: string): Promise<void> {
   await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: s3Key }));

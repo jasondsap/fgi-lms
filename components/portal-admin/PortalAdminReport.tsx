@@ -5,6 +5,7 @@ import {
 } from '@/components/admin/activity-ui';
 import { roleConfig, SURFACE_OPTIONS } from '@/components/admin/roles';
 import EvaluationsView from '@/components/portal-admin/EvaluationsView';
+import { reportColumns } from '@/lib/portal-admin-export';
 import FilterBar from '@/components/portal-admin/FilterBar';
 import PrintButton from '@/components/portal-admin/PrintButton';
 import SavedReports, { SaveBar } from '@/components/portal-admin/SavedReports';
@@ -185,7 +186,7 @@ export default async function PortalAdminReport({
         <>
         <FilterBar
           action={base} tab={tab} filters={filters} items={items} zips={zips}
-          accent={accent} portalName={tenant.name}
+          accent={accent} portalName={tenant.name} columns={reportColumns(tab)}
         />
         <SaveBar
           portal={tenant.slug} base={base} report={tab} query={filterQuery(filters)}

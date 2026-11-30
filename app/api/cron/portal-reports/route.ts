@@ -6,6 +6,7 @@
 // it emails learner data, so it must never be an open URL.
 // =============================================================================
 import { NextRequest } from 'next/server';
+import { runMonthlySubscriptions } from '@/lib/monthly-report-mail';
 import { runDueReports } from '@/lib/portal-reports';
 
 export const dynamic = 'force-dynamic';
@@ -19,5 +20,14 @@ export async function GET(request: NextRequest) {
   }
   const tally = await runDueReports(new Date());
   console.log('[portal-reports] daily run', JSON.stringify(tally));
-  return Response.json(tally);
+  // Standing monthly reports (HRSA / Board, 11-29-26) ride the same daily job.
+  // Kept apart so a failure here never hides the Portal Admin tally.
+  let monthly: unknown = null;
+  try {
+    monthly = await runMonthlySubscriptions(new Date());
+    console.log('[monthly-report] daily run', JSON.stringify(monthly));
+  } catch (err) {
+    console.error('[monthly-report] daily run failed', err);
+  }
+  return Response.json({ ...tally, monthly });
 }

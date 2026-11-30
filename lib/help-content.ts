@@ -322,17 +322,18 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'report-problem',
     category: 'Your Account',
-    name: 'Asking a Question or Reporting a Problem',
+    name: 'Asking a Question, Reporting a Problem, or Sharing Feedback',
     description:
-      'Have a question, or something isn’t working? Send it from the Help page — it becomes a support ticket that Learning Center Support reads and replies to. You can follow the whole conversation and the ticket’s status under My Tickets.',
+      'Have a question, some feedback, or something that isn’t working? Send it from the Help page — it becomes a support ticket that Learning Center Support reads and replies to. You can follow the whole conversation and the ticket’s status under My Tickets.',
     quickStart: [
-      'Open Help (the ? icon in the header) and click Question / Problem.',
+      'Open Help (the ? icon in the header) and click Question / Problem / Feedback.',
       'Give it a short title, pick a category (including "Ask a question"), and write your question or describe what happened — the page you were on is captured automatically.',
+      'Add a screenshot if it helps: click Add image, or paste one straight into the description box.',
       'Track replies and status anytime under My Tickets on the Help page.',
     ],
     tips: [
       'For problems, steps to reproduce help us fix it faster.',
-      'You can reply inside the ticket — no email thread needed.',
+      'You can reply inside the ticket — no email thread needed. Replies can include images too.',
     ],
     faqs: [
       {

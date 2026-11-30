@@ -22,7 +22,7 @@
 // interpolated fragments only from this file's own constants.
 // =============================================================================
 import { sql } from '@/lib/db';
-import { USER_ROLE_LABELS, type UserRole } from '@/types';
+import { RESOURCE_TYPE_LABELS, USER_ROLE_LABELS, type UserRole } from '@/types';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,6 +56,14 @@ export interface PortalFilters {
   roles: string[];
   /** Resource ids; a row matches ANY of them. */
   items: string[];
+  /** Resource types (Jennifer, Monday "filter view & reporting": filter by resource type); ANY of them. */
+  types: string[];
+  /**
+   * Column headings to keep in a download or emailed report (Monday "Schedule
+   * reports": "defined dates, fields"). Empty = every column. Does not change
+   * who or what is listed, only which columns the file carries.
+   */
+  cols: string[];
   status: StatusFilter;
   library: LibraryFilter;
   dateField: DateField;
@@ -81,6 +89,8 @@ export function parseFilters(p: Record<string, ParamValue>): PortalFilters {
     zips: many(p.zip).map((z) => z.trim()).filter((z) => /^\d{5}(-\d{4})?$/.test(z)).slice(0, 200),
     roles: many(p.role).filter((r) => r in USER_ROLE_LABELS),
     items: many(p.item).filter((i) => UUID.test(i)).slice(0, 200),
+    types: [...new Set(many(p.type).filter((t) => t in RESOURCE_TYPE_LABELS))],
+    cols: [...new Set(many(p.col).map((c) => c.trim()).filter((c) => c.length > 0 && c.length <= 200))].slice(0, 60),
     status: (STATUS_VALUES as readonly string[]).includes(status) ? (status as StatusFilter) : '',
     library: (LIBRARY_VALUES as readonly string[]).includes(library) ? (library as LibraryFilter) : 'portal',
     dateField: DATE_FIELDS.some((d) => d.value === dateField) ? (dateField as DateField) : 'accessed',
@@ -98,6 +108,8 @@ export function filterQuery(f: PortalFilters, extra: Record<string, string> = {}
   f.zips.forEach((z) => qs.append('zip', z));
   f.roles.forEach((r) => qs.append('role', r));
   f.items.forEach((i) => qs.append('item', i));
+  f.types.forEach((t) => qs.append('type', t));
+  f.cols.forEach((c) => qs.append('col', c));
   if (f.status) qs.set('status', f.status);
   if (f.library !== 'portal') qs.set('library', f.library);
   // Kept without dates too: a saved report scheduled "this period only" needs
@@ -110,7 +122,7 @@ export function filterQuery(f: PortalFilters, extra: Record<string, string> = {}
 
 export function hasFilters(f: PortalFilters): boolean {
   return Boolean(f.q || f.org || f.county || f.zips.length || f.roles.length
-    || f.items.length || f.status || f.library !== 'portal' || f.from || f.to);
+    || f.items.length || f.types.length || f.cols.length || f.status || f.library !== 'portal' || f.from || f.to);
 }
 
 // -----------------------------------------------------------------------------
@@ -207,6 +219,9 @@ function build(
   // stays with the portal rather than vanishing from every view.
   if (mode === 'evals') {
     if (f.items.length) itemConds.push(`e.resource_id = ANY(${bind(f.items)}::uuid[])`);
+    if (f.types.length) {
+      itemConds.push(`EXISTS (SELECT 1 FROM resources fr WHERE fr.id = e.resource_id AND fr.type::text = ANY(${bind(f.types)}::text[]))`);
+    }
     const EVAL_ON_PORTAL = `EXISTS (SELECT 1 FROM resource_visibility rv JOIN tenants t ON t.id = rv.tenant_id
                             WHERE rv.resource_id = e.resource_id AND t.slug = $1)`;
     if (f.library === 'portal') itemConds.push(`(e.resource_id IS NULL OR ${EVAL_ON_PORTAL})`);
@@ -220,6 +235,9 @@ function build(
   }
 
   if (f.items.length) itemConds.push(`ui.resource_id = ANY(${bind(f.items)}::uuid[])`);
+  if (f.types.length) {
+    itemConds.push(`EXISTS (SELECT 1 FROM resources fr WHERE fr.id = ui.resource_id AND fr.type::text = ANY(${bind(f.types)}::text[]))`);
+  }
   // Library (10-12-26): on_portal = the item is allow-listed for this portal.
   const ON_PORTAL = `EXISTS (SELECT 1 FROM resource_visibility rv JOIN tenants t ON t.id = rv.tenant_id
                      WHERE rv.resource_id = ui.resource_id AND t.slug = $1)`;
@@ -577,7 +595,7 @@ export async function listZipOptions(portal: string): Promise<Array<{ zip: strin
 }
 
 export const EMPTY_FILTERS: PortalFilters = {
-  q: '', org: '', county: '', zips: [], roles: [], items: [],
+  q: '', org: '', county: '', zips: [], roles: [], items: [], types: [], cols: [],
   status: '', library: 'portal', dateField: 'accessed', from: null, to: null,
 };
 

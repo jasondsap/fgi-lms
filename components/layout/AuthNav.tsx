@@ -1,6 +1,7 @@
 import { authEnabled, getSession } from '@/auth';
 import LoginModal from '@/components/auth/LoginModal';
 import SignedOutGate from '@/components/auth/SignedOutGate';
+import { getReportAccess } from '@/lib/staff-reports';
 import { getUserById } from '@/lib/users';
 import { getViewer } from '@/lib/viewer';
 import { signOutAction } from './auth-actions';
@@ -62,6 +63,11 @@ export default async function AuthNav({
     portalAdminHref = `/${surface}/admin`;
   }
 
+  // My Reports (11-29-26): only FGI staff can hold a report grant, so the
+  // lookup runs for that role alone. A failed lookup just hides the link.
+  const reportsHref = user?.role === 'staff'
+    && (await getReportAccess(session.user.id).catch(() => null)) ? '/reports' : undefined;
+
   return (
     <UserMenu
       initials={initials}
@@ -71,6 +77,7 @@ export default async function AuthNav({
       // Admins get the Admin entry (8-31-26) — always FGI-chromed /admin.
       adminHref={user?.role === 'admin' ? '/admin' : undefined}
       portalAdminHref={portalAdminHref}
+      reportsHref={reportsHref}
       // Bound arg, not a closure — see auth-actions.ts for why.
       signOut={signOutAction.bind(null, signOutRedirect)}
       chevronColor={color}

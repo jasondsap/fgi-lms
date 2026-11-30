@@ -4,7 +4,7 @@
 // 10-12-26). Session role must be admin. CSV is the Catalog sheet only.
 // =============================================================================
 import { NextRequest } from 'next/server';
-import { getCatalogTables } from '@/lib/catalog-export';
+import { getCatalogTables, hasCatalogFilters, parseCatalogFilters } from '@/lib/catalog-export';
 import { tableToCsv, tablesToXlsx } from '@/lib/portal-admin-export';
 import { getViewer } from '@/lib/viewer';
 
@@ -15,8 +15,12 @@ export async function GET(request: NextRequest) {
   if (viewer.role !== 'admin') return new Response('Not found', { status: 404 });
 
   const format = request.nextUrl.searchParams.get('format') === 'csv' ? 'csv' : 'xlsx';
-  const tables = await getCatalogTables();
-  const base = `fgi-lrc-catalog-${new Date().toISOString().slice(0, 10)}`;
+  // The same filter params as the /admin/catalog page (11-29-26); none = everything.
+  const params: Record<string, string[]> = {};
+  request.nextUrl.searchParams.forEach((v, k) => { (params[k] ??= []).push(v); });
+  const filters = parseCatalogFilters(params);
+  const tables = await getCatalogTables(filters);
+  const base = `fgi-lrc-catalog${hasCatalogFilters(filters) ? '-filtered' : ''}-${new Date().toISOString().slice(0, 10)}`;
 
   if (format === 'csv') {
     return new Response(tableToCsv(tables[0]), {

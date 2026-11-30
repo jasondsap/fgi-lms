@@ -29,12 +29,14 @@ export function TicketPill({ kind, value }: { kind: 'status' | 'priority'; value
  * links to the detail page.
  */
 export default function TicketListView({
-  tickets, basePath = '', showSubmitter = false,
+  tickets, basePath = '', showSubmitter = false, filtered = false,
 }: {
   tickets: SupportTicket[];
   /** '' on FGI, '/scarr' etc. on a tenant. */
   basePath?: string;
   showSubmitter?: boolean;
+  /** A search or filter is on — an empty list means "no matches", not "no tickets". */
+  filtered?: boolean;
 }) {
   if (tickets.length === 0) {
     return (
@@ -42,9 +44,11 @@ export default function TicketListView({
         background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color)',
         borderRadius: 'var(--radius-md)', padding: '3rem 1.5rem', textAlign: 'center',
       }}>
-        <p style={{ fontWeight: 700, margin: '0 0 4px' }}>No tickets yet</p>
+        <p style={{ fontWeight: 700, margin: '0 0 4px' }}>{filtered ? 'No tickets match' : 'No tickets yet'}</p>
         <p style={{ fontSize: '14px', color: 'var(--text-secondary)', margin: 0 }}>
-          When something isn&#39;t working, report it and we&#39;ll follow up here.
+          {filtered
+            ? 'Try a different word, or clear the search and filters.'
+            : 'Have a question, a problem, or feedback? Send it and we’ll follow up here.'}
         </p>
       </div>
     );
@@ -71,6 +75,11 @@ export default function TicketListView({
             {typeof t.comment_count === 'number' && t.comment_count > 0 && (
               <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                 · {t.comment_count} comment{t.comment_count === 1 ? '' : 's'}
+              </span>
+            )}
+            {typeof t.attachment_count === 'number' && t.attachment_count > 0 && (
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                · {t.attachment_count} image{t.attachment_count === 1 ? '' : 's'}
               </span>
             )}
           </div>

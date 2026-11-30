@@ -2,7 +2,7 @@
 // Admin word search (Jennifer, burn-down 9-28 row 17: "search a word such as
 // DEI on the back side and see everything that contains that word"). Plain
 // case-insensitive substring match across every text an item carries —
-// title, description, abstract, citation, search keywords, ID — no stemming
+// title, description, abstract, citation, search keywords, tags, ID — no stemming
 // or fuzziness, because an admin wants the literal hits. SERVER-ONLY.
 // =============================================================================
 import { sql } from '@/lib/db';
@@ -30,6 +30,8 @@ const FIELDS: Array<[string, string]> = [
   ['abstract', 'r.abstract'],
   ['citation', 'r.citation'],
   ['keywords', "array_to_string(r.search_keywords, ' ')"],
+  // Tag keys as stored (e.g. recovery_housing), so a tag word is found too (11-29-26).
+  ['tags', "array_to_string(r.audience_tags::text[] || r.topic_tags::text[], ' ')"],
 ];
 
 export async function searchCatalog(q: string, limit = 500): Promise<CatalogHit[]> {

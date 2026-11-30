@@ -3,7 +3,7 @@
 // and row shapes live in lib/support.ts (pure, client-safe).
 // =============================================================================
 import { sql } from '@/lib/db';
-import type { SupportTicket, SupportTicketComment, TicketAssignee } from '@/lib/support';
+import type { SupportTicket, SupportTicketComment, TicketAssignee, TicketAttachment } from '@/lib/support';
 
 const TICKET_COLS = `
   t.id, t.submitted_by, t.assigned_to, t.title, t.description, t.category, t.priority,
@@ -61,25 +61,45 @@ export async function getMyTickets(userId: string): Promise<SupportTicket[]> {
   `) as unknown as SupportTicket[];
 }
 
-/** Full queue for the admin page, optionally filtered by status. */
-export async function getAllTickets(status?: string): Promise<SupportTicket[]> {
-  const rows = status
-    ? await sql(
-        `SELECT ${TICKET_COLS},
-           (SELECT count(*)::int FROM support_ticket_comments c WHERE c.ticket_id = t.id) AS comment_count
-         ${TICKET_JOINS}
-         WHERE t.deleted_at IS NULL AND t.status = $1
-         ORDER BY t.created_at DESC`,
-        [status],
-      )
-    : await sql(
-        `SELECT ${TICKET_COLS},
-           (SELECT count(*)::int FROM support_ticket_comments c WHERE c.ticket_id = t.id) AS comment_count
-         ${TICKET_JOINS}
-         WHERE t.deleted_at IS NULL
-         ORDER BY CASE WHEN t.status IN ('open', 'in_progress', 'waiting') THEN 0 ELSE 1 END,
-                  t.created_at DESC`,
-      );
+/**
+ * Full queue for the admin page. Optional filters: status, category, and a
+ * free-text search (11-29-26, Monday "finish ticket features") over the
+ * title, description, resolution note, the submitter's name / email and every
+ * comment. Values are bound; the clauses themselves are fixed strings.
+ */
+export async function getAllTickets(
+  filters: { status?: string; category?: string; q?: string } = {},
+): Promise<SupportTicket[]> {
+  const values: unknown[] = [];
+  const bind = (v: unknown) => { values.push(v); return `$${values.length}`; };
+  const where = ['t.deleted_at IS NULL'];
+  if (filters.status) where.push(`t.status = ${bind(filters.status)}`);
+  if (filters.category) where.push(`t.category = ${bind(filters.category)}`);
+  const q = (filters.q ?? '').trim();
+  if (q) {
+    // position() rather than LIKE: a typed % or _ is matched literally.
+    const needle = bind(q.toLowerCase());
+    const has = (expr: string) => `position(${needle} in lower(${expr})) > 0`;
+    where.push(`(
+      ${has('t.title')} OR ${has('t.description')} OR ${has(`coalesce(t.resolution_note, '')`)}
+      OR ${has('u.email')}
+      OR ${has(`coalesce(u.given_name, '') || ' ' || coalesce(u.family_name, '')`)}
+      OR EXISTS (SELECT 1 FROM support_ticket_comments sc
+                 WHERE sc.ticket_id = t.id AND ${has('sc.body')})
+    )`);
+  }
+  const activeFirst = filters.status
+    ? ''
+    : `CASE WHEN t.status IN ('open', 'in_progress', 'waiting') THEN 0 ELSE 1 END,`;
+  const rows = await sql(
+    `SELECT ${TICKET_COLS},
+       (SELECT count(*)::int FROM support_ticket_comments c WHERE c.ticket_id = t.id) AS comment_count,
+       (SELECT count(*)::int FROM support_ticket_attachments x WHERE x.ticket_id = t.id) AS attachment_count
+     ${TICKET_JOINS}
+     WHERE ${where.join(' AND ')}
+     ORDER BY ${activeFirst} t.created_at DESC`,
+    values,
+  );
   return rows as unknown as SupportTicket[];
 }
 
@@ -124,12 +144,85 @@ export async function addTicketComment(input: {
   authorId: string;
   body: string;
   isInternal: boolean;
-}): Promise<void> {
-  await sql`
+}): Promise<string> {
+  const rows = await sql`
     INSERT INTO support_ticket_comments (ticket_id, author_id, body, is_internal)
     VALUES (${input.ticketId}, ${input.authorId}, ${input.body}, ${input.isInternal})
+    RETURNING id
   `;
   await sql`UPDATE support_tickets SET updated_at = now() WHERE id = ${input.ticketId}`;
+  return rows[0].id as string;
+}
+
+// ---- Image attachments (11-29-26) -------------------------------------------
+// Uploaded before the ticket / comment exists, so a row starts unlinked and is
+// claimed on save — only by the person who uploaded it, and only once.
+
+/** Unlinked uploads by this person in the last hour — the upload route's throttle. */
+export async function countPendingAttachments(userId: string): Promise<number> {
+  const rows = await sql`
+    SELECT count(*)::int AS n FROM support_ticket_attachments
+    WHERE uploaded_by = ${userId} AND ticket_id IS NULL AND created_at > now() - interval '1 hour'
+  `;
+  return (rows[0]?.n as number) ?? 0;
+}
+
+export async function createAttachment(input: {
+  userId: string; s3Key: string; contentType: string; size: number; filename: string | null;
+}): Promise<string> {
+  const rows = await sql`
+    INSERT INTO support_ticket_attachments (uploaded_by, s3_key, content_type, size_bytes, filename)
+    VALUES (${input.userId}, ${input.s3Key}, ${input.contentType}, ${input.size}, ${input.filename})
+    RETURNING id
+  `;
+  return rows[0].id as string;
+}
+
+/** Attach this person's own unlinked uploads to a ticket (and comment). Returns how many took. */
+export async function claimAttachments(input: {
+  ids: string[]; userId: string; ticketId: string; commentId: string | null;
+}): Promise<number> {
+  if (input.ids.length === 0) return 0;
+  const rows = await sql`
+    UPDATE support_ticket_attachments
+    SET ticket_id = ${input.ticketId}, comment_id = ${input.commentId}
+    WHERE id = ANY(${input.ids}::uuid[]) AND uploaded_by = ${input.userId} AND ticket_id IS NULL
+    RETURNING id
+  `;
+  return rows.length;
+}
+
+/** A ticket's images, oldest first. Images on internal notes only reach admins. */
+export async function getTicketAttachments(
+  ticketId: string, includeInternal: boolean,
+): Promise<TicketAttachment[]> {
+  const rows = (await sql`
+    SELECT x.id, x.comment_id, x.filename, coalesce(c.is_internal, FALSE) AS internal
+    FROM support_ticket_attachments x
+    LEFT JOIN support_ticket_comments c ON c.id = x.comment_id
+    WHERE x.ticket_id = ${ticketId}
+    ORDER BY x.created_at ASC
+  `) as unknown as (TicketAttachment & { internal: boolean })[];
+  return rows
+    .filter((r) => includeInternal || !r.internal)
+    .map((r) => ({ id: r.id, comment_id: r.comment_id, filename: r.filename }));
+}
+
+/** One attachment with what the file route needs to decide access. Never sent to a client. */
+export async function getAttachmentForAccess(id: string): Promise<{
+  s3_key: string; uploaded_by: string; ticket_id: string | null;
+  submitted_by: string | null; deleted: boolean; internal: boolean;
+} | null> {
+  const rows = await sql`
+    SELECT x.s3_key, x.uploaded_by, x.ticket_id, t.submitted_by,
+           coalesce(t.deleted_at IS NOT NULL, FALSE) AS deleted,
+           coalesce(c.is_internal, FALSE) AS internal
+    FROM support_ticket_attachments x
+    LEFT JOIN support_tickets t ON t.id = x.ticket_id
+    LEFT JOIN support_ticket_comments c ON c.id = x.comment_id
+    WHERE x.id = ${id}
+  `;
+  return (rows[0] as never) ?? null;
 }
 
 /**

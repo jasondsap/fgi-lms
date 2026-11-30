@@ -25,7 +25,7 @@ const LABEL: React.CSSProperties = {
 };
 
 export default function FilterBar({
-  action, tab, filters, items, zips, accent, portalName,
+  action, tab, filters, items, zips, accent, portalName, columns = [],
 }: {
   action: string;
   tab: string;
@@ -34,6 +34,8 @@ export default function FilterBar({
   zips: Array<{ zip: string; n: number }>;
   accent: string;
   portalName: string;
+  /** Column headings of this tab's download, for the column chooser. */
+  columns?: string[];
 }) {
   const evals = tab === 'evaluations';
   return (
@@ -107,6 +109,19 @@ export default function FilterBar({
         />
       </div>
 
+      {/* Resource type (11-29-26) — only the types that actually appear in the Item list. */}
+      <div style={LABEL}>
+        Type
+        <MultiPick
+          key={`type:${filters.types.join(',')}`}
+          name="type" label="Types" accent={accent}
+          selected={filters.types}
+          options={(Object.keys(RESOURCE_TYPE_LABELS) as ResourceType[])
+            .filter((t) => filters.types.includes(t) || items.some((i) => i.type === t))
+            .map((t) => ({ value: t, label: RESOURCE_TYPE_LABELS[t] }))}
+        />
+      </div>
+
       {/* On every tab, Evaluations included (11-27-26). */}
       <label style={LABEL}>
         Library
@@ -152,6 +167,19 @@ export default function FilterBar({
         <input type="date" name="to" defaultValue={filters.to ?? ''} style={FIELD} />
       </label>
 
+      {columns.length > 0 && (
+        <div style={LABEL}>
+          Columns in download
+          <MultiPick
+            key={`col:${tab}:${filters.cols.join('|')}`}
+            name="col" label="All columns" accent={accent} searchable
+            // Choices made on another tab are not this tab's columns; drop them here.
+            selected={filters.cols.filter((c) => columns.includes(c))}
+            options={columns.map((c) => ({ value: c, label: c }))}
+          />
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
         <button
           type="submit"
@@ -173,6 +201,7 @@ export default function FilterBar({
         {evals ? '' : 'Item, completion and date filters keep a person who has at least one matching item. '}
         Organization and county are typed in by each person at registration, so they match on part of the text.
         Items marked Fletcher Group Library were reached from {portalName} but are not in its own library.
+        {columns.length > 0 && ' \u201cColumns in download\u201d trims the Excel / CSV file and any saved or emailed report to the columns you tick; leave it empty for all of them.'}
       </p>
     </form>
   );

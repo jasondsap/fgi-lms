@@ -80,6 +80,25 @@ export function evaluationsTable(rows: PortalEvaluationRow[], portalName: string
   };
 }
 
+/** Every column a report kind can carry, in order — what the column chooser offers. */
+export function reportColumns(kind: 'users' | 'progress' | 'evaluations'): string[] {
+  if (kind === 'evaluations') return evaluationsTable([], '').header;
+  if (kind === 'progress') return progressTable([], '').header;
+  return usersTable([]).header;
+}
+
+/**
+ * Keep only the chosen columns, in the table's own order. Names that are not
+ * columns of this table are ignored (a saved choice made on another tab), and
+ * if nothing matches the table is returned whole rather than empty.
+ */
+export function pickColumns(t: ReportTable, cols: string[]): ReportTable {
+  if (cols.length === 0) return t;
+  const keep = t.header.map((h, i) => (cols.includes(h) ? i : -1)).filter((i) => i >= 0);
+  if (keep.length === 0 || keep.length === t.header.length) return t;
+  return { sheet: t.sheet, header: keep.map((i) => t.header[i]), rows: t.rows.map((row) => keep.map((i) => row[i])) };
+}
+
 export function tableToCsv(t: ReportTable): string {
   return toCsv(t.header, t.rows.map((row) => row.map((c) => (c instanceof Date ? c.toISOString() : c))));
 }

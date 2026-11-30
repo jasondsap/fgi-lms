@@ -11,9 +11,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   CATEGORY_LABEL, STATUS_LABEL, PRIORITY_LABEL, TICKET_PRIORITIES, TICKET_STATUSES,
-  type SupportTicket, type SupportTicketComment, type TicketAssignee,
+  type SupportTicket, type SupportTicketComment, type TicketAssignee, type TicketAttachment,
 } from '@/lib/support';
 import { addCommentAction, deleteTicketAction, updateTicketAction } from './support-actions';
+import { ImagePicker, ImageStrip, useTicketImages } from './TicketImages';
 import { TicketPill, ticketDate } from './TicketListView';
 
 const CARD: React.CSSProperties = {
@@ -28,10 +29,12 @@ const FIELD: React.CSSProperties = {
 };
 
 export default function TicketDetailView({
-  ticket, comments, isAdmin, listPath, assignees = [], accent = 'var(--fgi-blue)',
+  ticket, comments, attachments = [], isAdmin, listPath, assignees = [], accent = 'var(--fgi-blue)',
 }: {
   ticket: SupportTicket;
   comments: SupportTicketComment[];
+  /** Images on the ticket (comment_id null) and on its comments. */
+  attachments?: TicketAttachment[];
   isAdmin: boolean;
   listPath: string;
   /** Admin users for the assignee dropdown; only passed for admin viewers. */
@@ -45,6 +48,8 @@ export default function TicketDetailView({
   const [internal, setInternal] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const pics = useTicketImages();
+  const canSend = Boolean(body.trim() || pics.ids.length > 0) && !pics.uploading;
 
   // Admin controls
   const [status, setStatus] = useState(ticket.status);
@@ -75,13 +80,14 @@ export default function TicketDetailView({
   const [deleting, setDeleting] = useState(false);
 
   const sendComment = async () => {
-    if (!body.trim() || sending) return;
+    if (!canSend || sending) return;
     setSending(true);
     setError('');
-    const result = await addCommentAction(listPath, ticket.id, body.trim(), internal);
+    const result = await addCommentAction(listPath, ticket.id, body.trim(), internal, pics.ids);
     setSending(false);
     if ('error' in result) { setError(result.error); return; }
     setBody('');
+    pics.clear();
     setInternal(false);
     router.refresh();
   };
@@ -145,6 +151,7 @@ export default function TicketDetailView({
         }}>
           {ticket.description}
         </p>
+        <ImageStrip images={attachments.filter((a) => a.comment_id === null)} />
         {isAdmin && (ticket.page_url || ticket.browser_info) && (
           <div style={{
             marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-color)',
@@ -193,9 +200,12 @@ export default function TicketDetailView({
                 }}>Internal note</span>
               )}
             </div>
-            <p style={{ fontSize: '14px', lineHeight: 1.6, margin: 0, whiteSpace: 'pre-wrap' }}>
-              {c.body}
-            </p>
+            {c.body && (
+              <p style={{ fontSize: '14px', lineHeight: 1.6, margin: 0, whiteSpace: 'pre-wrap' }}>
+                {c.body}
+              </p>
+            )}
+            <ImageStrip images={attachments.filter((a) => a.comment_id === c.id)} />
           </div>
         ))}
       </div>
@@ -208,10 +218,12 @@ export default function TicketDetailView({
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
+          onPaste={pics.onPaste}
           rows={3}
           placeholder="Reply to this ticket…"
           style={{ ...FIELD, resize: 'vertical' }}
         />
+        <div style={{ marginTop: '8px' }}><ImagePicker state={pics} /></div>
         {error && (
           <div role="alert" style={{ fontSize: '13px', color: '#8a1c1c', marginTop: '8px' }}>{error}</div>
         )}
@@ -229,13 +241,13 @@ export default function TicketDetailView({
           ) : <span />}
           <button
             onClick={sendComment}
-            disabled={sending || !body.trim()}
+            disabled={sending || !canSend}
             style={{
               background: accent, color: '#fff', padding: '8px 18px', border: 'none',
               borderRadius: 'var(--radius-md)', fontSize: '14px', fontWeight: 600,
               fontFamily: 'inherit',
-              cursor: sending || !body.trim() ? 'default' : 'pointer',
-              opacity: sending || !body.trim() ? 0.55 : 1,
+              cursor: sending || !canSend ? 'default' : 'pointer',
+              opacity: sending || !canSend ? 0.55 : 1,
             }}
           >
             {sending ? 'Sending…' : 'Send'}

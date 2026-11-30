@@ -93,6 +93,22 @@ export default async function AdminPage() {
           </p>
         </Link>
 
+        {/* Staff report access (11-29-26, Monday "Role/staff permissions"). */}
+        <Link
+          href="/admin/report-access"
+          style={{
+            display: 'block', textDecoration: 'none', color: 'inherit',
+            background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color)',
+            borderLeft: '4px solid var(--fgi-navy)', borderRadius: 'var(--radius-md)',
+            padding: '18px 20px',
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: '16px', marginBottom: '6px' }}>Staff Report Access</div>
+          <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+            Give a staff member a usage report for the content they own — webinars, podcasts, newsletters and so on. Counts only; no learner is named.
+          </p>
+        </Link>
+
         {/* Pop-up / welcome-email wording (11-29-26, Jennifer) — per surface,
             with a switcher to Colorado and SCARR. */}
         <Link

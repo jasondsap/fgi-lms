@@ -1,11 +1,13 @@
 // =============================================================================
 // GET /api/admin/reports/monthly/export?month=YYYY-MM&format=xlsx|csv
+//   (or &from=YYYY-MM-DD&to=YYYY-MM-DD; &by=home; &scope=fgi|colorado|scarr)
 // The monthly report (Jennifer, 10-1-26) as a multi-sheet workbook or one
-// stacked CSV. Session role must be admin — same gate as the page.
+// stacked CSV. Session role must be admin — same gate as the page. The query
+// is read by parseReportRequest, the same reader the page uses.
 // =============================================================================
 import { NextRequest } from 'next/server';
-import { getMonthlyReport, parseMonth } from '@/lib/monthly-report';
-import { monthlyReportCsv, monthlyReportTables } from '@/lib/monthly-report-export';
+import { getMonthlyReport, parseReportRequest } from '@/lib/monthly-report';
+import { monthlyReportCsv, monthlyReportFileBase, monthlyReportTables } from '@/lib/monthly-report-export';
 import { tablesToXlsx } from '@/lib/portal-admin-export';
 import { getViewer } from '@/lib/viewer';
 
@@ -16,12 +18,12 @@ export async function GET(request: NextRequest) {
   if (viewer.role !== 'admin') return new Response('Not found', { status: 404 });
 
   const p = request.nextUrl.searchParams;
-  const month = parseMonth(p.get('month') ?? undefined);
+  const req = parseReportRequest(Object.fromEntries(p.entries()));
   const format = p.get('format') === 'csv' ? 'csv' : 'xlsx';
 
-  const report = await getMonthlyReport(month);
-  const tables = monthlyReportTables(report);
-  const base = `fgi-monthly-report-${month.key}`;
+  const report = await getMonthlyReport(req.window, req.by);
+  const tables = monthlyReportTables(report, req.scope);
+  const base = monthlyReportFileBase(report, req.scope);
 
   if (format === 'csv') {
     return new Response(monthlyReportCsv(tables), {
@@ -32,7 +34,7 @@ export async function GET(request: NextRequest) {
       },
     });
   }
-  const buf = await tablesToXlsx(tables, `FGI Learning Resource Center — ${month.label}`);
+  const buf = await tablesToXlsx(tables, `FGI Learning Resource Center — ${req.window.label}`);
   return new Response(new Uint8Array(buf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -77,6 +77,8 @@ export interface MonthWindow {
   /** null when this is the current month. */
   next: string | null;
   isCurrent: boolean;
+  /** Set for a custom date range (11-29-26): first and last day, both inclusive. */
+  range?: { from: string; to: string };
 }
 
 /** Earliest month that can hold anything — first registrations landed July 2026. */
@@ -131,6 +133,51 @@ export function parseMonth(raw: string | undefined, now = new Date()): MonthWind
     next: key < current ? monthKey(ny, nm) : null,
     isCurrent: key === current,
   };
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+/**
+ * A custom date range (Jennifer, 10-13-26: "month-by-month and then for any
+ * given date range"). Both days are inclusive. Returns null unless both are
+ * real dates; swapped ends are put in order, and the range is clamped to
+ * [first month, today]. The result is a MonthWindow, so every query runs on
+ * it unchanged.
+ */
+export function parseRange(from: string | undefined, to: string | undefined, now = new Date()): MonthWindow | null {
+  if (!from || !to || !DAY.test(from) || !DAY.test(to)) return null;
+  if (Number.isNaN(Date.parse(`${from}T00:00:00Z`)) || Number.isNaN(Date.parse(`${to}T00:00:00Z`))) return null;
+  let a = from; let b = to;
+  if (a > b) [a, b] = [b, a];
+  const today = now.toISOString().slice(0, 10);
+  if (a < `${FIRST_MONTH}-01`) a = `${FIRST_MONTH}-01`;
+  if (b > today) b = today;
+  if (a > b) a = b;
+  const next = new Date(Date.parse(`${b}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const key = `${a}_${b}`;
+  return {
+    key, label: `${dayLabel(a)} – ${dayLabel(b)}`,
+    since: a, until: next, lastDay: b,
+    prev: key, next: null, isCurrent: b === today,
+    range: { from: a, to: b },
+  };
+}
+
+/** The calendar months a window touches, oldest first ('YYYY-MM'). */
+export function monthsIn(w: MonthWindow): string[] {
+  const out: string[] = [];
+  let [y, m] = w.since.slice(0, 7).split('-').map(Number) as [number, number];
+  const last = w.lastDay.slice(0, 7);
+  for (;;) {
+    const k = monthKey(y, m);
+    if (k > last) break;
+    out.push(k);
+    [y, m] = shift(y, m, 1);
+  }
+  return out;
 }
 
 /** Available months, newest first, for the picker. */
@@ -242,9 +289,54 @@ export interface TrafficSection {
   countries: DimRow[];
 }
 
+/** One calendar month of a longer range — the month-by-month table. */
+export interface TrendRow {
+  key: string;
+  label: string;
+  registrations: Split;
+  activeUsers: Split;
+  views: Split;
+  downloads: Split;
+  shares: Split;
+  plays: Split;
+  courseCompletions: Split;
+  evaluations: Split;
+}
+
+export type PortalHome = 'colorado' | 'scarr';
+
+/**
+ * Portal members using the FGI library (Jennifer, 10-13-26): people whose home
+ * portal is CARR or SCARR, and what they did on the FGI side.
+ */
+export interface CrossPortalSection {
+  summary: Array<{
+    home: PortalHome; people: number; views: number; downloads: number; shares: number;
+    plays: number; completions: number; evaluations: number;
+  }>;
+  /** "I am a…" of those people — multi-select, so picks can exceed people. */
+  byRole: Array<{ role: string; label: string; colorado: number; scarr: number }>;
+  /** What they opened, most-viewed first, up to 15 per home portal. */
+  top: Array<{
+    home: PortalHome; id: string; title: string; type: string; course_code: string | null;
+    viewers: number; views: number; downloads: number;
+  }>;
+}
+
+/**
+ * How the portal columns are assigned (Jason, 11-29-26: offer both).
+ * 'activity' — where it happened (the 10-2 rule). 'home' — the person's home
+ * portal, i.e. the site they registered through, wherever they were at the time.
+ */
+export type ReportBy = 'activity' | 'home';
+
 export interface MonthlyReport {
   month: MonthWindow;
+  by: ReportBy;
   generatedAt: string;
+  /** Empty unless the window spans more than one calendar month. */
+  trend: TrendRow[];
+  crossPortal: CrossPortalSection;
   registrations: RegistrationSection;
   podcast: PodcastRow[];
   evaluations: {
@@ -262,12 +354,24 @@ export interface MonthlyReport {
 // report carries its own glossary wherever it goes.
 // -----------------------------------------------------------------------------
 
-export const REPORT_DEFINITIONS: Array<{ term: string; definition: string }> = [
-  {
-    term: 'FGI / CARR / SCARR columns',
-    definition: 'FGI is fgilearn.org outside the two portals; CARR is the Colorado portal (/colorado); SCARR is the South Carolina portal (/scarr). '
-      + 'Activity is credited to the portal where it happened, not to the person\'s home portal — someone who registered through SCARR and reads something in the FGI library counts under FGI for that view.',
-  },
+const COLUMNS_BY_ACTIVITY = {
+  term: 'FGI / CARR / SCARR columns — counted by where it happened',
+  definition: 'FGI is fgilearn.org outside the two portals; CARR is the Colorado portal (/colorado); SCARR is the South Carolina portal (/scarr). '
+    + 'Activity is credited to the portal where it happened, not to the person\'s home portal — someone who registered through SCARR and reads something in the FGI library counts under FGI for that view.',
+};
+const COLUMNS_BY_HOME = {
+  term: 'FGI / CARR / SCARR columns — counted by registrant',
+  definition: 'Each column is the people who registered through that site (their home portal): FGI is fgilearn.org, CARR is the Colorado portal, SCARR is the South Carolina portal. '
+    + 'Everything a person does counts under their home portal wherever they did it — a SCARR registrant reading something in the FGI library counts under SCARR. '
+    + 'Site visitors and page views are the exception: Vercel cannot see accounts, so those two rows are always by page address.',
+};
+
+/** The glossary for a report, matching how its columns were counted. */
+export function reportDefinitions(by: ReportBy): Array<{ term: string; definition: string }> {
+  return [by === 'home' ? COLUMNS_BY_HOME : COLUMNS_BY_ACTIVITY, ...REPORT_DEFINITIONS_REST];
+}
+
+const REPORT_DEFINITIONS_REST: Array<{ term: string; definition: string }> = [
   {
     term: 'Total',
     definition: 'Counts of things (views, downloads, shares, plays, completions, registrations, responses) add across the three columns. '
@@ -317,8 +421,14 @@ export const REPORT_DEFINITIONS: Array<{ term: string; definition: string }> = [
     definition: 'Course and resource evaluations submitted during the month, by the portal they were submitted on. Ratings are averages on a 0–10 scale.',
   },
   {
-    term: 'Month boundaries',
-    definition: 'Calendar months in UTC (Coordinated Universal Time), so late-evening Eastern activity on the last day of a month lands in the next month.',
+    term: 'Portal members using the FGI library',
+    definition: 'People whose home portal is CARR or SCARR and who did something on the FGI side (outside their portal) in the period: who they are ("I am a…"), what they opened, and their counts. '
+      + 'This section is the same whichever way the columns are counted.',
+  },
+  {
+    term: 'Month and date boundaries',
+    definition: 'Calendar months and days in UTC (Coordinated Universal Time), so late-evening Eastern activity on the last day lands in the next day or month. '
+      + 'A custom date range includes both the first and the last day named.',
   },
 ];
 
@@ -341,6 +451,16 @@ const LEARNER_ROLES = "('learner', 'tenant_admin')";
 const LEARNERS = `(SELECT id FROM users WHERE role IN ${LEARNER_ROLES})`;
 
 type SplitRow = { surface: string | null; n: number };
+
+/**
+ * The SQL expression a row's portal column comes from. `alias` is a table
+ * alias written in this file, `by` one of two literals — never user input.
+ * 'home' looks the person's home portal up instead of reading where the row
+ * was logged.
+ */
+const surfaceOf = (by: ReportBy, alias: string): string => (by === 'home'
+  ? `(SELECT COALESCE(hu.registered_surface, 'fgi') FROM users hu WHERE hu.id = ${alias}.user_id)`
+  : `COALESCE(${alias}.surface, 'fgi')`);
 
 async function registrations(w: MonthWindow): Promise<RegistrationSection> {
   const [bySurface, staff, byRole, multi, other] = await Promise.all([
@@ -451,13 +571,14 @@ const EVAL_SUMMARY_COLS = `
   COUNT(*) FILTER (WHERE e.may_contact)::int AS may_contact,
   COUNT(*) FILTER (WHERE e.liked IS NOT NULL OR e.disliked IS NOT NULL OR e.future_topics IS NOT NULL)::int AS with_text`;
 
-async function evaluations(w: MonthWindow): Promise<MonthlyReport['evaluations']> {
+async function evaluations(w: MonthWindow, by: ReportBy): Promise<MonthlyReport['evaluations']> {
+  const S = surfaceOf(by, 'e');
   const [bySurface, total, byItem, comments] = await Promise.all([
     sql(
-      `SELECT e.surface, ${EVAL_SUMMARY_COLS}
+      `SELECT ${S} AS surface, ${EVAL_SUMMARY_COLS}
        FROM evaluation_responses e
        WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
-       GROUP BY e.surface`,
+       GROUP BY 1`,
       [w.since, w.until],
     ),
     sql(
@@ -467,7 +588,7 @@ async function evaluations(w: MonthWindow): Promise<MonthlyReport['evaluations']
       [w.since, w.until],
     ),
     sql(
-      `SELECT e.surface, e.resource_id, COALESCE(r.title, e.resource_slug) AS title, r.course_code, r.type::text AS type,
+      `SELECT ${S} AS surface, e.resource_id, COALESCE(r.title, e.resource_slug) AS title, r.course_code, r.type::text AS type,
               COUNT(*)::int AS responses,
               ROUND(AVG(e.made_sense)::numeric, 1)::float AS made_sense,
               ROUND(AVG(e.can_apply)::numeric, 1)::float AS can_apply,
@@ -477,12 +598,12 @@ async function evaluations(w: MonthWindow): Promise<MonthlyReport['evaluations']
        FROM evaluation_responses e
        LEFT JOIN resources r ON r.id = e.resource_id
        WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
-       GROUP BY e.surface, e.resource_id, COALESCE(r.title, e.resource_slug), r.course_code, r.type
-       ORDER BY e.surface, responses DESC, title`,
+       GROUP BY 1, e.resource_id, COALESCE(r.title, e.resource_slug), r.course_code, r.type
+       ORDER BY 1, responses DESC, title`,
       [w.since, w.until],
     ),
     sql(
-      `SELECT e.surface, e.created_at, COALESCE(r.title, e.resource_slug) AS title, e.liked, e.disliked, e.future_topics
+      `SELECT ${S} AS surface, e.created_at, COALESCE(r.title, e.resource_slug) AS title, e.liked, e.disliked, e.future_topics
        FROM evaluation_responses e
        LEFT JOIN resources r ON r.id = e.resource_id
        WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
@@ -508,18 +629,20 @@ async function evaluations(w: MonthWindow): Promise<MonthlyReport['evaluations']
 /** How many of each surface's most-used resources to list. */
 const TOP_PER_SURFACE = 15;
 
-async function activity(w: MonthWindow): Promise<ActivitySection> {
+async function activity(w: MonthWindow, by: ReportBy): Promise<ActivitySection> {
+  const SE = surfaceOf(by, 'e');
+  const SP = surfaceOf(by, 'p');
   const [bySurface, total, completions, completionsTotal, top] = await Promise.all([
     sql(
-      `SELECT surface,
-              COUNT(DISTINCT user_id)::int AS active_users,
-              COUNT(*) FILTER (WHERE event = 'view')::int     AS views,
-              COUNT(*) FILTER (WHERE event = 'download')::int AS downloads,
-              COUNT(*) FILTER (WHERE event = 'share')::int    AS shares,
-              COUNT(*) FILTER (WHERE event = 'play')::int     AS plays
-       FROM user_resource_events
-       WHERE created_at >= $1 AND created_at < $2 AND user_id IN ${LEARNERS}
-       GROUP BY surface`,
+      `SELECT ${SE} AS surface,
+              COUNT(DISTINCT e.user_id)::int AS active_users,
+              COUNT(*) FILTER (WHERE e.event = 'view')::int     AS views,
+              COUNT(*) FILTER (WHERE e.event = 'download')::int AS downloads,
+              COUNT(*) FILTER (WHERE e.event = 'share')::int    AS shares,
+              COUNT(*) FILTER (WHERE e.event = 'play')::int     AS plays
+       FROM user_resource_events e
+       WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
+       GROUP BY 1`,
       [w.since, w.until],
     ),
     // Active accounts across the whole site: a person on two portals counts once.
@@ -534,10 +657,10 @@ async function activity(w: MonthWindow): Promise<ActivitySection> {
       [w.since, w.until],
     ),
     sql(
-      `SELECT surface, COUNT(*)::int AS n, COUNT(DISTINCT user_id)::int AS completers
-       FROM user_course_progress
-       WHERE completed_at >= $1 AND completed_at < $2 AND user_id IN ${LEARNERS}
-       GROUP BY surface`,
+      `SELECT ${SP} AS surface, COUNT(*)::int AS n, COUNT(DISTINCT p.user_id)::int AS completers
+       FROM user_course_progress p
+       WHERE p.completed_at >= $1 AND p.completed_at < $2 AND p.user_id IN ${LEARNERS}
+       GROUP BY 1`,
       [w.since, w.until],
     ),
     sql(
@@ -550,19 +673,19 @@ async function activity(w: MonthWindow): Promise<ActivitySection> {
     // completions from the Moodle mirror — both keyed by (resource, surface).
     sql(
       `WITH ev AS (
-         SELECT e.surface, e.resource_id,
+         SELECT ${SE} AS surface, e.resource_id,
                 COUNT(DISTINCT e.user_id) FILTER (WHERE e.event = 'view')::int AS viewers,
                 COUNT(*) FILTER (WHERE e.event = 'view')::int     AS views,
                 COUNT(*) FILTER (WHERE e.event = 'download')::int AS downloads,
                 COUNT(*) FILTER (WHERE e.event = 'share')::int    AS shares
          FROM user_resource_events e
          WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
-         GROUP BY e.surface, e.resource_id
+         GROUP BY 1, e.resource_id
        ), cp AS (
-         SELECT p.surface, p.resource_id, COUNT(*)::int AS completions
+         SELECT ${SP} AS surface, p.resource_id, COUNT(*)::int AS completions
          FROM user_course_progress p
          WHERE p.completed_at >= $1 AND p.completed_at < $2 AND p.user_id IN ${LEARNERS}
-         GROUP BY p.surface, p.resource_id
+         GROUP BY 1, p.resource_id
        ), merged AS (
          SELECT COALESCE(ev.surface, cp.surface) AS surface,
                 COALESCE(ev.resource_id, cp.resource_id) AS resource_id,
@@ -654,15 +777,208 @@ async function traffic(w: MonthWindow): Promise<MonthlyReport['traffic']> {
   }
 }
 
-export async function getMonthlyReport(w: MonthWindow): Promise<MonthlyReport> {
-  const [reg, pod, evals, act, tra] = await Promise.all([
-    registrations(w), podcast(w), evaluations(w), activity(w), traffic(w),
+/** 'YYYY-MM' of a timestamp column, in UTC. Fixed fragment. */
+const monthOf = (col: string) => `to_char(date_trunc('month', ${col} AT TIME ZONE 'UTC'), 'YYYY-MM')`;
+
+/**
+ * Month-by-month figures across a longer window (Jennifer, 10-13-26). One row
+ * per calendar month the window touches; a partial first or last month holds
+ * only the days inside the window. Empty for a single month.
+ */
+async function trend(w: MonthWindow, by: ReportBy): Promise<TrendRow[]> {
+  const months = monthsIn(w);
+  if (months.length < 2) return [];
+  const SE = surfaceOf(by, 'e');
+  const SP = surfaceOf(by, 'p');
+  const args = [w.since, w.until];
+  const [reg, ev, evTotal, comp, evals] = await Promise.all([
+    sql(
+      `SELECT ${monthOf('u.registration_completed_at')} AS m, COALESCE(u.registered_surface, 'fgi') AS surface, COUNT(*)::int AS n
+       FROM users u
+       WHERE u.registration_completed_at >= $1 AND u.registration_completed_at < $2 AND u.role IN ${LEARNER_ROLES}
+       GROUP BY 1, 2`, args),
+    sql(
+      `SELECT ${monthOf('e.created_at')} AS m, ${SE} AS surface,
+              COUNT(DISTINCT e.user_id)::int AS active_users,
+              COUNT(*) FILTER (WHERE e.event = 'view')::int     AS views,
+              COUNT(*) FILTER (WHERE e.event = 'download')::int AS downloads,
+              COUNT(*) FILTER (WHERE e.event = 'share')::int    AS shares,
+              COUNT(*) FILTER (WHERE e.event = 'play')::int     AS plays
+       FROM user_resource_events e
+       WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
+       GROUP BY 1, 2`, args),
+    // Active accounts per month across the whole site — a person counts once.
+    sql(
+      `SELECT m, COUNT(DISTINCT user_id)::int AS n FROM (
+         SELECT ${monthOf('e.created_at')} AS m, e.user_id FROM user_resource_events e
+         WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
+         UNION ALL
+         SELECT ${monthOf('p.completed_at')} AS m, p.user_id FROM user_course_progress p
+         WHERE p.completed_at >= $1 AND p.completed_at < $2 AND p.user_id IN ${LEARNERS}
+       ) x GROUP BY 1`, args),
+    sql(
+      `SELECT ${monthOf('p.completed_at')} AS m, ${SP} AS surface, COUNT(*)::int AS n
+       FROM user_course_progress p
+       WHERE p.completed_at >= $1 AND p.completed_at < $2 AND p.user_id IN ${LEARNERS}
+       GROUP BY 1, 2`, args),
+    sql(
+      `SELECT ${monthOf('e.created_at')} AS m, ${SE} AS surface, COUNT(*)::int AS n
+       FROM evaluation_responses e
+       WHERE e.created_at >= $1 AND e.created_at < $2 AND e.user_id IN ${LEARNERS}
+       GROUP BY 1, 2`, args),
   ]);
+  type Row = { m: string; surface: string; n: number };
+  const of = (rows: unknown, m: string, key = 'n'): SplitRow[] =>
+    (rows as Array<Record<string, unknown>>).filter((r) => r.m === m)
+      .map((r) => ({ surface: r.surface as string, n: Number(r[key] ?? 0) }));
+  const totalActive = new Map((evTotal as Row[]).map((r) => [r.m, Number(r.n)]));
+  return months.map((m) => ({
+    key: m,
+    label: new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    registrations: toSplit(of(reg, m)),
+    activeUsers: toSplit(of(ev, m, 'active_users'), totalActive.get(m) ?? 0),
+    views: toSplit(of(ev, m, 'views')),
+    downloads: toSplit(of(ev, m, 'downloads')),
+    shares: toSplit(of(ev, m, 'shares')),
+    plays: toSplit(of(ev, m, 'plays')),
+    courseCompletions: toSplit(of(comp, m)),
+    evaluations: toSplit(of(evals, m)),
+  }));
+}
+
+/** CARR / SCARR registrants and what they did on the FGI side in the window. */
+async function crossPortal(w: MonthWindow): Promise<CrossPortalSection> {
+  const args = [w.since, w.until];
+  /** Learners whose home portal is one of the two state portals. Fixed fragment. */
+  const PORTAL_HOME = `u.role IN ${LEARNER_ROLES} AND u.registered_surface IN ('colorado', 'scarr')`;
+  const [ev, comp, evals, roles, top] = await Promise.all([
+    sql(
+      `SELECT u.registered_surface AS home,
+              COUNT(DISTINCT e.user_id)::int AS people,
+              COUNT(*) FILTER (WHERE e.event = 'view')::int     AS views,
+              COUNT(*) FILTER (WHERE e.event = 'download')::int AS downloads,
+              COUNT(*) FILTER (WHERE e.event = 'share')::int    AS shares,
+              COUNT(*) FILTER (WHERE e.event = 'play')::int     AS plays
+       FROM user_resource_events e JOIN users u ON u.id = e.user_id
+       WHERE e.created_at >= $1 AND e.created_at < $2 AND COALESCE(e.surface, 'fgi') = 'fgi' AND ${PORTAL_HOME}
+       GROUP BY 1`, args),
+    sql(
+      `SELECT u.registered_surface AS home, COUNT(*)::int AS n
+       FROM user_course_progress p JOIN users u ON u.id = p.user_id
+       WHERE p.completed_at >= $1 AND p.completed_at < $2 AND COALESCE(p.surface, 'fgi') = 'fgi' AND ${PORTAL_HOME}
+       GROUP BY 1`, args),
+    sql(
+      `SELECT u.registered_surface AS home, COUNT(*)::int AS n
+       FROM evaluation_responses e JOIN users u ON u.id = e.user_id
+       WHERE e.created_at >= $1 AND e.created_at < $2 AND COALESCE(e.surface, 'fgi') = 'fgi' AND ${PORTAL_HOME}
+       GROUP BY 1`, args),
+    sql(
+      `SELECT ur.role, u.registered_surface AS home, COUNT(DISTINCT ur.user_id)::int AS n
+       FROM user_roles ur JOIN users u ON u.id = ur.user_id
+       WHERE ${PORTAL_HOME} AND EXISTS (
+         SELECT 1 FROM user_resource_events e
+         WHERE e.user_id = u.id AND e.created_at >= $1 AND e.created_at < $2 AND COALESCE(e.surface, 'fgi') = 'fgi')
+       GROUP BY 1, 2`, args),
+    sql(
+      `WITH x AS (
+         SELECT u.registered_surface AS home, e.resource_id,
+                COUNT(DISTINCT e.user_id) FILTER (WHERE e.event = 'view')::int AS viewers,
+                COUNT(*) FILTER (WHERE e.event = 'view')::int     AS views,
+                COUNT(*) FILTER (WHERE e.event = 'download')::int AS downloads
+         FROM user_resource_events e JOIN users u ON u.id = e.user_id
+         WHERE e.created_at >= $1 AND e.created_at < $2 AND COALESCE(e.surface, 'fgi') = 'fgi' AND ${PORTAL_HOME}
+         GROUP BY 1, 2
+       ), ranked AS (
+         SELECT x.*, ROW_NUMBER() OVER (PARTITION BY x.home ORDER BY x.viewers DESC, x.views DESC, x.downloads DESC) AS rn FROM x
+       )
+       SELECT k.home, r.id, r.title, r.type::text AS type, r.course_code, k.viewers, k.views, k.downloads
+       FROM ranked k JOIN resources r ON r.id = k.resource_id
+       WHERE k.rn <= $3
+       ORDER BY k.home, k.rn`, [...args, TOP_PER_SURFACE]),
+  ]);
+  const homes: PortalHome[] = ['colorado', 'scarr'];
+  const count = (rows: unknown, home: PortalHome) =>
+    n((rows as Array<{ home: string; n: number }>).find((r) => r.home === home)?.n);
+  const evRows = ev as Array<Record<string, unknown>>;
+  const roleRows = roles as Array<{ role: string; home: string; n: number }>;
   return {
-    month: w, generatedAt: new Date().toISOString(),
-    registrations: reg, podcast: pod, evaluations: evals, activity: act, traffic: tra,
+    summary: homes.map((home) => {
+      const e = evRows.find((r) => r.home === home) ?? {};
+      return {
+        home, people: n(e.people), views: n(e.views), downloads: n(e.downloads), shares: n(e.shares),
+        plays: n(e.plays), completions: count(comp, home), evaluations: count(evals, home),
+      };
+    }),
+    byRole: (Object.keys(USER_ROLE_LABELS) as UserRole[])
+      .map((role) => ({
+        role, label: USER_ROLE_LABELS[role],
+        colorado: n(roleRows.find((r) => r.role === role && r.home === 'colorado')?.n),
+        scarr: n(roleRows.find((r) => r.role === role && r.home === 'scarr')?.n),
+      }))
+      .filter((r) => r.colorado + r.scarr > 0)
+      .sort((a, b) => (b.colorado + b.scarr) - (a.colorado + a.scarr)),
+    top: top as CrossPortalSection['top'],
   };
 }
+
+export async function getMonthlyReport(w: MonthWindow, by: ReportBy = 'activity'): Promise<MonthlyReport> {
+  const [reg, pod, evals, act, tra, tr, cross] = await Promise.all([
+    registrations(w), podcast(w), evaluations(w, by), activity(w, by), traffic(w), trend(w, by), crossPortal(w),
+  ]);
+  return {
+    month: w, by, generatedAt: new Date().toISOString(),
+    registrations: reg, podcast: pod, evaluations: evals, activity: act, traffic: tra,
+    trend: tr, crossPortal: cross,
+  };
+}
+
+// -----------------------------------------------------------------------------
+// What a report request asks for — shared by the page, the export route, the
+// "email me" action and the monthly schedule, so all four read a query the
+// same way.
+// -----------------------------------------------------------------------------
+
+/** Which portal columns to show. 'all' = FGI, CARR, SCARR and Total. */
+export type ReportScope = 'all' | Surface;
+
+export interface ReportRequest { window: MonthWindow; by: ReportBy; scope: ReportScope }
+
+export function parseReportRequest(
+  p: { month?: string; from?: string; to?: string; by?: string; scope?: string },
+  now = new Date(),
+): ReportRequest {
+  return {
+    window: parseRange(p.from, p.to, now) ?? parseMonth(p.month, now),
+    by: p.by === 'home' ? 'home' : 'activity',
+    scope: isSurface(p.scope) ? p.scope : 'all',
+  };
+}
+
+/** The query string that reproduces a request (defaults left out). */
+export function reportQuery(r: ReportRequest, extra: Record<string, string> = {}): string {
+  const q = new URLSearchParams();
+  if (r.window.range) { q.set('from', r.window.range.from); q.set('to', r.window.range.to); }
+  else q.set('month', r.window.key);
+  if (r.by === 'home') q.set('by', 'home');
+  if (r.scope !== 'all') q.set('scope', r.scope);
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return q.toString();
+}
+
+/**
+ * Jennifer's two standing reports (10-13-26). HRSA: FGI registrants only,
+ * counted by registrant so nothing from the portals is mixed in. Board and
+ * Leadership: the whole platform, broken down by portal.
+ */
+export const REPORT_PRESETS = {
+  hrsa: { label: 'HRSA (FGI only)', by: 'home', scope: 'fgi' },
+  board: { label: 'Board & Leadership (all portals)', by: 'activity', scope: 'all' },
+} as const satisfies Record<string, { label: string; by: ReportBy; scope: ReportScope }>;
+export type ReportPreset = keyof typeof REPORT_PRESETS;
+export const isReportPreset = (v: unknown): v is ReportPreset => v === 'hrsa' || v === 'board';
+
+/** The surfaces a scope shows, in column order. */
+export const scopeSurfaces = (scope: ReportScope): Surface[] => (scope === 'all' ? [...SURFACES] : [scope]);
 
 /** Traffic totals as a Split (visitors or pageviews) for the summary table; null when Vercel is unavailable. */
 export function trafficSplit(t: MonthlyReport['traffic'], key: keyof TrafficTotals): Split | null {

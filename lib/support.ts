@@ -27,12 +27,15 @@ export const TICKET_CATEGORIES = [
   // 'feedback' added 10-12-26 (Jennifer, burn-down 9-28: "Question, Problem,
   // or Feedback"). Needs scripts/sql/2026-10-12-private-feedback.sql applied;
   // until then createTicket falls back to 'other' (see lib/support-db.ts).
-  { value: 'feedback', label: 'Share feedback' },
-  { value: 'bug', label: 'Something is broken' },
-  { value: 'access', label: 'Sign-in / access problem' },
+  // Labels reworded 11-29-26 per Jennifer (Monday "ticket categories"):
+  // broken -> isn't working, problem -> issue, CE credit problem -> CE issue,
+  // and Suggestion / feature request folded into feedback (existing 'feature'
+  // rows were moved by scripts/sql/2026-11-29-ticket-attachments.sql).
+  { value: 'feedback', label: 'Share feedback/suggestion' },
+  { value: 'bug', label: 'Something isn’t working' },
+  { value: 'access', label: 'Sign-in / access issue' },
   { value: 'content', label: 'Content issue (wrong or missing material)' },
-  { value: 'certificate', label: 'Certificate / CE credit problem' },
-  { value: 'feature', label: 'Suggestion / feature request' },
+  { value: 'certificate', label: 'Certificate / CE issue' },
   { value: 'other', label: 'Other' },
 ] as const;
 
@@ -47,9 +50,11 @@ export const TICKET_CATEGORY_VALUES = new Set<string>(TICKET_CATEGORIES.map((c) 
 export const TICKET_PRIORITY_VALUES = new Set<string>(TICKET_PRIORITIES);
 export const TICKET_STATUS_VALUES = new Set<string>(TICKET_STATUSES);
 
-export const CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
-  TICKET_CATEGORIES.map((c) => [c.value, c.label]),
-);
+export const CATEGORY_LABEL: Record<string, string> = {
+  ...Object.fromEntries(TICKET_CATEGORIES.map((c) => [c.value, c.label])),
+  // Retired 11-29-26 — kept so an old row still reads sensibly.
+  feature: 'Share feedback/suggestion',
+};
 export const STATUS_LABEL: Record<string, string> = {
   open: 'Open',
   in_progress: 'In progress',
@@ -59,6 +64,24 @@ export const STATUS_LABEL: Record<string, string> = {
 };
 export const PRIORITY_LABEL: Record<string, string> = {
   low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent',
+};
+
+/**
+ * What each label means — shown as the legend on the admin queue and in the
+ * Help Center (Jennifer, Monday "ticket tags": "What does each mean, how to use").
+ */
+export const STATUS_HELP: Record<string, string> = {
+  open: 'New — nobody has picked it up yet.',
+  in_progress: 'Someone on the support team is working on it.',
+  waiting: 'We replied and need something from the person who sent it. They see “Waiting on you”.',
+  resolved: 'Fixed or answered. The person is emailed the resolution note when a ticket first becomes Resolved or Closed.',
+  closed: 'Finished with nothing more to do — a duplicate, a test, or no reply after a resolution.',
+};
+export const PRIORITY_HELP: Record<string, string> = {
+  low: 'Nice to fix; nobody is blocked.',
+  normal: 'The default. Handle in order.',
+  high: 'Someone cannot do what they came to do (for example, cannot finish a course).',
+  urgent: 'Many people are affected, or a deadline is at risk. Handle first.',
 };
 
 /** Semantic pill colours (LRC style: inline hex pairs, not utility classes). */
@@ -99,7 +122,25 @@ export interface SupportTicket {
   submitted_by_surface?: string | null;
   assigned_to_name?: string | null;
   comment_count?: number;
+  attachment_count?: number;
 }
+
+/**
+ * An image on a ticket or comment. The storage key never leaves the server —
+ * the browser gets the id and loads /api/support/attachments/<id>, which
+ * checks access and redirects to a short-lived signed URL.
+ */
+export interface TicketAttachment {
+  id: string;
+  comment_id: string | null;
+  filename: string | null;
+}
+
+export const ATTACHMENT_TYPES: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+};
+export const ATTACHMENT_MAX_BYTES = 4 * 1024 * 1024;
+export const ATTACHMENT_MAX_PER_MESSAGE = 5;
 
 /** Admin option for the assignee dropdown. */
 export interface TicketAssignee {

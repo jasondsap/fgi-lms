@@ -9,14 +9,25 @@ import { revalidatePath } from 'next/cache';
 import { getSession } from '@/auth';
 import { notifyNewTicket, notifyTicketReply, notifyTicketResolved } from '@/lib/notify';
 import {
-  TICKET_CATEGORY_VALUES, TICKET_PRIORITY_VALUES, TICKET_STATUS_VALUES,
+  ATTACHMENT_MAX_PER_MESSAGE, TICKET_CATEGORY_VALUES, TICKET_PRIORITY_VALUES, TICKET_STATUS_VALUES,
 } from '@/lib/support';
 import {
-  addTicketComment, createTicket, getTicketForViewer, softDeleteTicket, updateTicket,
+  addTicketComment, claimAttachments, createTicket, getTicketForViewer, softDeleteTicket, updateTicket,
 } from '@/lib/support-db';
 import { getViewer } from '@/lib/viewer';
 
 const UUID = /^[0-9a-f-]{36}$/i;
+
+/** Image ids from the client: well-formed, de-duplicated, capped. Ownership is checked at claim time. */
+function imageIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((v): v is string => typeof v === 'string' && UUID.test(v)))]
+    .slice(0, ATTACHMENT_MAX_PER_MESSAGE);
+}
+
+/** What the notification email says about images it cannot show. */
+const imageNote = (n: number) =>
+  n > 0 ? `\n\n[${n} image${n === 1 ? '' : 's'} attached — open the ticket to see ${n === 1 ? 'it' : 'them'}.]` : '';
 
 /** Bound args round-trip through the client — only accept same-site paths. */
 function safePath(p: string): string {
@@ -30,6 +41,7 @@ export async function createTicketAction(input: {
   description: string;
   pageUrl: string | null;
   browserInfo: string | null;
+  attachmentIds?: string[];
 }): Promise<{ id: string } | { error: string }> {
   const session = await getSession();
   const userId = session?.user?.id;
@@ -52,6 +64,15 @@ export async function createTicketAction(input: {
     browserInfo: input.browserInfo ? String(input.browserInfo).slice(0, 500) : null,
   });
 
+  // Claim the images uploaded while writing (11-29-26). Only this person's
+  // own unattached uploads can be claimed; a failure here never costs the ticket.
+  let images = 0;
+  try {
+    images = await claimAttachments({ ids: imageIds(input.attachmentIds), userId, ticketId: id, commentId: null });
+  } catch (err) {
+    console.error('[support] ticket saved but images were not attached:', err);
+  }
+
   // Email the queue owners (8-31-26) — best-effort: a mail failure never
   // costs the ticket, which is already saved above.
   try {
@@ -60,7 +81,7 @@ export async function createTicketAction(input: {
       title,
       category: input.category,
       priority,
-      description,
+      description: description + imageNote(images),
       submitterName: session.user.givenName ?? null,
       submitterEmail: session.user.email ?? null,
     });
@@ -80,6 +101,7 @@ export async function addCommentAction(
   ticketId: string,
   body: string,
   isInternal: boolean,
+  attachmentIds: string[] = [],
 ): Promise<{ ok: true } | { error: string }> {
   const viewer = await getViewer();
   if (!viewer.userId || !UUID.test(ticketId)) return { error: 'Please sign in.' };
@@ -89,15 +111,23 @@ export async function addCommentAction(
   if (!ticket) return { error: 'Ticket not found.' };
 
   const text = String(body ?? '').trim().slice(0, 5000);
-  if (!text) return { error: 'Comment is empty.' };
+  const ids = imageIds(attachmentIds);
+  // An image on its own is a valid reply ("here is what I see").
+  if (!text && ids.length === 0) return { error: 'Comment is empty.' };
 
   const internal = isAdmin && Boolean(isInternal);
-  await addTicketComment({
+  const commentId = await addTicketComment({
     ticketId,
     authorId: viewer.userId,
     body: text,
     isInternal: internal,
   });
+  let images = 0;
+  try {
+    images = await claimAttachments({ ids, userId: viewer.userId, ticketId, commentId });
+  } catch (err) {
+    console.error('[support] comment saved but images were not attached:', err);
+  }
 
   // A public admin reply emails the submitter (8-31-26). Best-effort — the
   // comment above is already saved.
@@ -106,7 +136,7 @@ export async function addCommentAction(
       await notifyTicketReply({
         ticketId,
         title: ticket.title,
-        body: text,
+        body: (text + imageNote(images)).trim(),
         toEmail: ticket.submitted_by_email,
         surface: ticket.submitted_by_surface,
       });
