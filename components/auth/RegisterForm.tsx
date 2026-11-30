@@ -1,7 +1,8 @@
 'use client';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { registerAction } from '@/components/auth/register-actions';
 import { suggestEmail } from '@/lib/email-typos';
+import { asCopySurface, defaultCopy, type RegistrationCopy } from '@/lib/site-copy';
 import { portalForState } from '@/lib/state-portals';
 import { USER_ROLE_LABELS, US_STATES } from '@/types';
 
@@ -65,6 +66,11 @@ function PasswordField({ id, value, onChange, onBlur, autoComplete, shown, toggl
   );
 }
 
+// Editable lead-in (11-29-26, /<portal>/admin/messages). The built-in wording
+// renders at once; the surface's saved wording replaces it when it arrives,
+// and is remembered for the rest of the visit so reopening the form is instant.
+const leadInCache = new Map<string, RegistrationCopy>();
+
 export default function RegisterForm({
   surface, onSuccess, switchToLogin,
 }: {
@@ -73,6 +79,23 @@ export default function RegisterForm({
   onSuccess: (home?: string) => void;
   switchToLogin: () => void;
 }) {
+  const copySurface = asCopySurface(surface);
+  const [leadIn, setLeadIn] = useState<RegistrationCopy>(
+    () => leadInCache.get(copySurface) ?? defaultCopy(copySurface).registration,
+  );
+  useEffect(() => {
+    if (leadInCache.has(copySurface)) return;
+    let live = true;
+    fetch(`/api/site-copy?surface=${copySurface}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.registration?.title) return;
+        leadInCache.set(copySurface, d.registration);
+        if (live) setLeadIn(d.registration);
+      })
+      .catch(() => { /* the built-in wording stays */ });
+    return () => { live = false; };
+  }, [copySurface]);
   const [form, setForm] = useState({
     firstName: '', lastName: '', email: '', confirmEmail: '', password: '', confirmPassword: '',
     organization: '', state: '', zip: '', county: '', roleOther: '',
@@ -133,15 +156,16 @@ export default function RegisterForm({
           (8-21) so the combined form leads with the same message. */}
       <div style={{ marginBottom: '1.1rem' }}>
         <div style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)' }}>
-          Tell Us a Little About Yourself
+          {leadIn.title}
         </div>
-        <p style={{
-          fontSize: '13px', lineHeight: 1.55, color: 'var(--text-secondary)',
-          margin: '4px 0 0',
-        }}>
-          This helps us understand our community so we can keep improving the
-          Learning Resource Center. All fields are required.
-        </p>
+        {leadIn.intro && (
+          <p style={{
+            fontSize: '13px', lineHeight: 1.55, color: 'var(--text-secondary)',
+            margin: '4px 0 0', whiteSpace: 'pre-line',
+          }}>
+            {leadIn.intro}
+          </p>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 12px' }}>

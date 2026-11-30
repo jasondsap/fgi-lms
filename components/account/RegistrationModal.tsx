@@ -1,11 +1,14 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import type { RegistrationCopy } from '@/lib/site-copy';
 import { USER_ROLE_LABELS, US_STATES, type UserRole } from '@/types';
 
 interface Props {
   defaultName: string;
   email: string;
+  /** Heading + lead-in for the person's surface (editable, 11-29-26). */
+  copy: RegistrationCopy;
 }
 
 const ROLE_KEYS = Object.keys(USER_ROLE_LABELS) as UserRole[];
@@ -40,7 +43,7 @@ function ErrorText({ children }: { children?: string }) {
  * One-time registration capture. Deliberately has no close control and no
  * click-outside dismiss — every signed-in user must complete it once.
  */
-export default function RegistrationModal({ defaultName, email }: Props) {
+export default function RegistrationModal({ defaultName, email, copy }: Props) {
   const router = useRouter();
 
   const [name, setName]                 = useState(defaultName);
@@ -135,12 +138,13 @@ export default function RegistrationModal({ defaultName, email }: Props) {
           padding: '1.25rem 1.75rem', borderBottom: '5px solid var(--fgi-teal)',
         }}>
           <h2 id="registration-title" style={{ fontSize: '22px', fontWeight: 700 }}>
-            Tell Us a Little About Yourself
+            {copy.title}
           </h2>
-          <p style={{ fontSize: '14px', marginTop: '5px', color: 'rgba(255,255,255,0.88)' }}>
-            This helps us understand our community so we can keep improving the
-            Learning Resource Center. All fields are required.
-          </p>
+          {copy.intro && (
+            <p style={{ fontSize: '14px', marginTop: '5px', color: 'rgba(255,255,255,0.88)', whiteSpace: 'pre-line' }}>
+              {copy.intro}
+            </p>
+          )}
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: '1.5rem 1.75rem 1.75rem' }}>

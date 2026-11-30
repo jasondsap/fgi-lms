@@ -93,6 +93,23 @@ export default async function AdminPage() {
           </p>
         </Link>
 
+        {/* Pop-up / welcome-email wording (11-29-26, Jennifer) — per surface,
+            with a switcher to Colorado and SCARR. */}
+        <Link
+          href="/admin/portal/messages"
+          style={{
+            display: 'block', textDecoration: 'none', color: 'inherit',
+            background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color)',
+            borderLeft: '4px solid var(--fgi-teal)', borderRadius: 'var(--radius-md)',
+            padding: '18px 20px',
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: '16px', marginBottom: '6px' }}>Pop-ups &amp; Welcome Email</div>
+          <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+            See and change the registration pop-up, the welcome pop-up and the welcome email for the Fletcher Group library and each portal. Preview before saving.
+          </p>
+        </Link>
+
         {/* Portal Admin reports (9-19-26) — the FGI library's own copy since
             10-13-26; the page carries a switcher to Colorado and SCARR. */}
         <Link

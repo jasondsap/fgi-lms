@@ -11,7 +11,9 @@
 // Plus Portal Admin (Jennifer, 9-19-26): stored as `tenant_admin` — the value
 // lib/viewer.ts has honoured since 8-29-26 — and bound to ONE portal through
 // users.tenant_id, which the users page sets from the Home portal picker.
-// Read-only reporting on that portal's users at /<portal>/admin, plus the
+// Reporting on that portal's users at /<portal>/admin (and, since 11-29-26,
+// editing their registration details and the portal's pop-up / welcome-email
+// wording), plus the
 // portal's internal items; no FGI admin tools.
 
 /** Stored value of the Portal Admin role. */
@@ -33,7 +35,7 @@ export const USER_ROLES = [
   {
     value: PORTAL_ADMIN_ROLE,
     label: 'Portal Admin',
-    desc: 'Read-only reports on their own portal’s users — set the Home portal to the portal they administer',
+    desc: 'Reports on their own portal’s users; can correct those people’s registration details and edit the portal’s pop-ups and welcome email — set the Home portal to the portal they administer',
     bg: '#fdf3dd', fg: '#8a6410',
   },
   {

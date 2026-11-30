@@ -18,6 +18,7 @@ import {
   AdminCreateUserCommand,
   AdminSetUserPasswordCommand,
   AdminDeleteUserCommand,
+  AdminUpdateUserAttributesCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 
 const REGION = process.env.AWS_REGION ?? 'us-east-2';
@@ -222,6 +223,33 @@ export async function deleteCognitoUser(email: string): Promise<boolean> {
   try {
     await client().send(new AdminDeleteUserCommand({
       UserPoolId: poolId(), Username: email,
+    }));
+    return true;
+  } catch (e) {
+    if ((e as { name?: string }).name === 'UserNotFoundException') return false;
+    throw mapError(e);
+  }
+}
+
+/**
+ * Correct a person's name on their sign-in account (admin record edits,
+ * 11-29-26; done by hand before — docs §6es). Both sign-in paths copy
+ * given_name / family_name from the ID token into `users` on every login, so
+ * a name fixed only in Neon reverts at the person's next sign-in. Returns
+ * false when the pool has no such account (nothing to keep in step); any
+ * other failure throws so the caller can refuse the whole edit.
+ */
+export async function updateCognitoName(
+  email: string, givenName: string, familyName: string,
+): Promise<boolean> {
+  try {
+    await client().send(new AdminUpdateUserAttributesCommand({
+      UserPoolId: poolId(),
+      Username: email,
+      UserAttributes: [
+        { Name: 'given_name', Value: givenName },
+        { Name: 'family_name', Value: familyName },
+      ],
     }));
     return true;
   } catch (e) {

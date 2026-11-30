@@ -281,6 +281,14 @@ export default function UsersView({ users, selfId }: { users: AdminUserRow[]; se
                     >
                       Activity
                     </Link>
+                    {/* Registration details (11-29-26) are edited on the person's
+                        Portal Admin page, on whichever surface they belong to. */}
+                    <Link
+                      href={`${u.registered_surface && u.registered_surface !== 'fgi' ? `/${u.registered_surface}/admin` : '/admin/portal'}/user/${u.id}`}
+                      style={{ ...FIELD, textDecoration: 'none', fontWeight: 600, color: 'var(--fgi-blue)' }}
+                    >
+                      Details
+                    </Link>
                     {self ? (
                       <span
                         title="You can’t change your own access — ask another admin."
@@ -293,7 +301,7 @@ export default function UsersView({ users, selfId }: { users: AdminUserRow[]; se
                         onClick={() => startEdit(u)}
                         style={{ ...FIELD, cursor: 'pointer', fontWeight: 600 }}
                       >
-                        Edit
+                        Role & portal
                       </button>
                     )}
                   </div>

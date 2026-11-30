@@ -6,7 +6,9 @@
 // RegistrationGate.
 // =============================================================================
 import { getSession } from '@/auth';
-import { needsWelcome } from '@/lib/users';
+import { asCopySurface } from '@/lib/site-copy';
+import { getCopy } from '@/lib/site-copy-db';
+import { getUserById, needsWelcome } from '@/lib/users';
 import WelcomeCards from './WelcomeCards';
 
 export default async function WelcomeGate() {
@@ -14,5 +16,9 @@ export default async function WelcomeGate() {
   const userId = session?.user?.id;
   if (!userId) return null;
   if (!(await needsWelcome(userId))) return null;
-  return <WelcomeCards />;
+  // The wording belongs to the person's home surface (editable per portal,
+  // 11-29-26). Only reached once per account, so the extra reads are cheap.
+  const surface = asCopySurface((await getUserById(userId))?.registered_surface);
+  const { cards } = await getCopy(surface, 'welcome');
+  return <WelcomeCards cards={cards} />;
 }

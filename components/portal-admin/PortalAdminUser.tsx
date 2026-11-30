@@ -5,6 +5,8 @@ import {
 } from '@/components/admin/activity-ui';
 import EvaluationsView from '@/components/portal-admin/EvaluationsView';
 import PrintButton from '@/components/portal-admin/PrintButton';
+import UserDetailsEditor from '@/components/portal-admin/UserDetailsEditor';
+import { listUserDetailEdits } from '@/lib/admin-users';
 import { TenantShellFooter } from '@/components/layout/ShellFooter';
 import { requireSignIn } from '@/lib/lockdown';
 import {
@@ -20,6 +22,7 @@ const typeLabel = (t: string | null) => (t ? RESOURCE_TYPE_LABELS[t as ResourceT
  * One portal user (9-19-26): everything registration captured plus every item
  * they have touched. getPortalUser() only resolves ids that belong to THIS
  * portal, so a Portal Admin pasting another surface's user id gets a 404.
+ * The registration details can be corrected in place (UserDetailsEditor).
  */
 export default async function PortalAdminUser({ surface: tenant, id }: { surface: PortalSurface; id: string }) {
   const base = tenant.adminBase;
@@ -29,10 +32,16 @@ export default async function PortalAdminUser({ surface: tenant, id }: { surface
 
   const user = await getPortalUser(tenant.slug, id);
   if (!user) notFound();
-  const [items, evaluations] = await Promise.all([
+  const [items, evaluations, edits] = await Promise.all([
     getPortalUserProgress(tenant.slug, user.id),
     listPortalEvaluations(tenant.slug, EMPTY_FILTERS, 500, user.id),
+    listUserDetailEdits(user.id, 5),
   ]);
+  // Registration details are editable here (11-29-26): FGI admins for anyone,
+  // a Portal Admin for their own portal's people but not FGI staff / admin
+  // accounts. The action (user-actions.ts) enforces the same rule.
+  const fgiStaffAccount = user.role === 'admin' || user.role === 'staff';
+  const canEdit = viewer.role === 'admin' || !fgiStaffAccount;
 
   const accent = tenant.primary;
   const name = [user.given_name, user.family_name].filter(Boolean).join(' ') || user.email;
@@ -78,6 +87,24 @@ export default async function PortalAdminUser({ surface: tenant, id }: { surface
             </div>
           ))}
         </div>
+
+        <UserDetailsEditor
+          key={`${user.id}:${edits[0]?.edited_at ?? ''}`}
+          portal={tenant.slug} userId={user.id} email={user.email} accent={accent}
+          canEdit={canEdit}
+          lockedReason={canEdit ? undefined : 'This is a Fletcher Group staff account — only a Fletcher Group admin can change its details.'}
+          initial={{
+            givenName: user.given_name ?? '', familyName: user.family_name ?? '',
+            organization: user.organization ?? '', state: user.state ?? '',
+            county: user.county ?? '', zip: user.zip ?? '',
+            roles: user.roles, roleOther: user.role_other ?? '',
+          }}
+        />
+        {edits.length > 0 && (
+          <p className="no-print" style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: '10px 0 0' }}>
+            Details last changed {fmtDateTime(edits[0].edited_at)}{edits[0].edited_by ? ` by ${edits[0].edited_by}` : ''}.
+          </p>
+        )}
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', margin: '16px 0 0' }}>
           <Stat label="Items accessed" value={user.items} />

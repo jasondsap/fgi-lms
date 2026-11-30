@@ -8,7 +8,9 @@
 // keep getting the modal until the session refreshed.
 // =============================================================================
 import { getSession } from '@/auth';
-import { getRegistrationDefaults, isRegistered } from '@/lib/users';
+import { asCopySurface } from '@/lib/site-copy';
+import { getCopy } from '@/lib/site-copy-db';
+import { getRegistrationDefaults, getUserById, isRegistered } from '@/lib/users';
 import RegistrationModal from './RegistrationModal';
 
 export default async function RegistrationGate() {
@@ -21,5 +23,7 @@ export default async function RegistrationGate() {
   const defaults = await getRegistrationDefaults(userId);
   if (!defaults) return null;
 
-  return <RegistrationModal defaultName={defaults.name} email={defaults.email} />;
+  const surface = asCopySurface((await getUserById(userId))?.registered_surface);
+  const copy = await getCopy(surface, 'registration');
+  return <RegistrationModal defaultName={defaults.name} email={defaults.email} copy={copy} />;
 }

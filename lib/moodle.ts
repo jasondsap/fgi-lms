@@ -232,6 +232,19 @@ export async function createMoodleUser(input: {
 }
 
 /**
+ * Correct the name on a mirrored Moodle account (admin record edits,
+ * 11-29-26). Certificates print the Moodle name, so a name fixed on the site
+ * should follow there too. Single-shot like every other write here.
+ */
+export async function updateMoodleUserName(
+  moodleUserId: number, firstname: string, lastname: string,
+): Promise<void> {
+  await moodleCall('core_user_update_users', {
+    users: [{ id: moodleUserId, firstname, lastname }],
+  });
+}
+
+/**
  * Ensure the signed-in site user has a Moodle account; returns its Moodle
  * user id. Mirrors lazily (first course access), adopts a pre-existing
  * Moodle account with the same email, and persists the id in Neon users.

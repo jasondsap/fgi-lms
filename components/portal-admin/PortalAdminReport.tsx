@@ -40,8 +40,10 @@ const dash = <span style={{ color: 'var(--text-muted)' }}>—</span>;
  * Portal Admin (Jennifer, 9-19-26) — read-only reporting on ONE portal's
  * people, in that portal's chrome: everything registration captured, progress
  * through items, evaluation answers by item, the filter set from her doc, CSV / Excel / print exports.
- * Nothing on this page writes portal data — the only writes are the viewer's
- * own saved reports and their email schedules (phase 3). Portal Admins (users.role 'tenant_admin') see
+ * This page itself writes nothing but the viewer's own saved reports and
+ * their email schedules (phase 3). Since 11-29-26 two things hang off it that
+ * do write: a person's registration details (the user page) and the portal's
+ * pop-up / welcome-email wording (/messages). Portal Admins (users.role 'tenant_admin') see
  * only the portal they are bound to; FGI admins get a portal switcher.
  * Every query is scoped inside lib/portal-admin.ts by the route's slug, and
  * only after canAdminPortal() passes.
@@ -91,8 +93,15 @@ export default async function PortalAdminReport({
             </h1>
             <p style={{ fontSize: '14px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5, maxWidth: '70ch' }}>
               {tenant.name} — everyone registered on this portal and what they have accessed and completed.
-              View and export only; nothing here can be changed. Activity is recorded for signed-in users
+              Open a person to correct their registration details. Activity is recorded for signed-in users
               from Aug 29, 2026; course progress updates each time a person opens the course.
+            </p>
+            {/* 11-29-26 (Jennifer): admins edit the registration / welcome
+                wording and the welcome email for their own portal. */}
+            <p className="no-print" style={{ fontSize: '14px', margin: '8px 0 0' }}>
+              <Link href={`${base}/messages`} style={{ color: accent, fontWeight: 700, textDecoration: 'underline' }}>
+                Edit pop-ups &amp; welcome email
+              </Link>
             </p>
           </div>
 

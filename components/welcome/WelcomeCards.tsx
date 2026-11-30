@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { markWelcomeSeenAction } from './welcome-actions';
+import type { WelcomeCard } from '@/lib/site-copy';
 
 /**
  * One-time launch welcome (9-1-26 go-live): a short card sequence shown once
@@ -8,48 +9,19 @@ import { markWelcomeSeenAction } from './welcome-actions';
  * Any dismissal (×, Skip, or finishing the cards) marks it seen in the DB,
  * so it never reappears, on any device.
  *
- * ALL COPY LIVES IN `CARDS` below — edit there. Card 1 is Jennifer's launch
- * message reframed per Jason (momentum, not "finishing touches").
+ * The wording is editable per surface (11-29-26, /<portal>/admin/messages):
+ * WelcomeGate passes the cards for the person's home surface; the built-in
+ * text lives in lib/site-copy.ts. `preview` is the editor's "Preview" — it
+ * closes without marking anything seen.
  */
-
-interface Card {
-  title: string;
-  intro?: string;
-  bullets?: string[];
-  outro?: string;
-}
-
-const CARDS: Card[] = [
-  {
-    title: 'Welcome to the New Learning Resource Center!',
-    intro:
-      'The new & improved Learning Resource Center is open! Courses, webinars, ' +
-      'podcasts, learning briefs, and a full library of recovery ecosystem ' +
-      'resources — all in one place, ready whenever you are.',
-    outro:
-      'We’re adding new features and content in the weeks ahead, so check ' +
-      'back often. We’re excited you’re here — happy exploring!',
-  },
-  {
-    title: 'Find What You Need',
-    bullets: [
-      'Browse the Library and use the filters to narrow by who you are or what you want to learn about.',
-      'Search understands related terms — type what you mean and it will find it.',
-      'Not sure where to start? Click Ask Fletch in the bottom corner, describe what you’re working on, and get personal recommendations.',
-    ],
-  },
-  {
-    title: 'Track Your Learning',
-    bullets: [
-      'Course progress saves automatically — leave anytime and pick up right where you stopped.',
-      'Complete every item in a course to earn your Certificate of Completion; look for the NAADAC CE badge for CE credit.',
-      'Find your progress, favorites, and CE transcript under My Resources in the account menu.',
-      'Questions? Click the ? in the header anytime.',
-    ],
-  },
-];
-
-export default function WelcomeCards() {
+export default function WelcomeCards({
+  cards, preview = false, onClose,
+}: {
+  cards: WelcomeCard[];
+  preview?: boolean;
+  onClose?: () => void;
+}) {
+  const CARDS = cards;
   const [idx, setIdx] = useState(0);
   const [open, setOpen] = useState(true);
   const last = idx === CARDS.length - 1;
@@ -57,11 +29,12 @@ export default function WelcomeCards() {
 
   const dismiss = () => {
     setOpen(false);
+    onClose?.();
     // Fire-and-forget — the modal closes instantly either way.
-    void markWelcomeSeenAction();
+    if (!preview) void markWelcomeSeenAction();
   };
 
-  if (!open) return null;
+  if (!open || !card) return null;
 
   return (
     <div
@@ -112,7 +85,7 @@ export default function WelcomeCards() {
               {card.intro}
             </p>
           )}
-          {card.bullets && (
+          {card.bullets.length > 0 && (
             <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {card.bullets.map((b, i) => (
                 <li key={i} style={{ display: 'flex', gap: '10px', fontSize: '14.5px', lineHeight: 1.55, color: 'var(--text-primary)' }}>
