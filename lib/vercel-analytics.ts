@@ -49,7 +49,10 @@ async function query(
   return res.json();
 }
 
-/** Daily pageviews + visitors between two YYYY-MM-DD dates (inclusive). */
+/**
+ * Daily pageviews + visitors between two YYYY-MM-DD dates. Both bounds are
+ * inclusive at day granularity — `until` of 2026-10-01 includes all of Oct 1.
+ */
 export async function getDailyTraffic(since: string, until: string): Promise<DayPoint[]> {
   const body = await query('visits/aggregate', { since, until, by: 'day' });
   return (body.data as DayPoint[]) ?? [];
@@ -64,14 +67,34 @@ export async function getTopBy(
   since: string,
   until: string,
   limit = 10,
+  filter?: string,
 ): Promise<DimRow[]> {
-  const body = await query('visits/aggregate', {
-    since, until, by: dimension, limit: String(limit),
-  });
+  const params: Record<string, string> = { since, until, by: dimension, limit: String(limit) };
+  if (filter) params.filter = filter;
+  const body = await query('visits/aggregate', params);
   const rows = (body.data as Array<Record<string, unknown>>) ?? [];
   return rows.map((r) => ({
     key: String(r[dimension] ?? 'Unknown'),
     pageviews: Number(r.pageviews ?? 0),
     visitors: Number(r.visitors ?? 0),
   }));
+}
+
+/**
+ * Total pageviews and unique visitors for a date range, optionally narrowed
+ * by an OData filter (10-2-26, monthly report). Unlike summing the daily
+ * series, this counts a returning visitor once for the whole range. Both
+ * dates are inclusive. Filter subjects Vercel accepts include requestPath,
+ * country, deviceType, referrerHostname — e.g. `startswith(requestPath, '/scarr')`.
+ */
+export async function getRangeTotals(
+  since: string,
+  until: string,
+  filter?: string,
+): Promise<{ pageviews: number; visitors: number }> {
+  const params: Record<string, string> = { since, until };
+  if (filter) params.filter = filter;
+  const body = await query('visits/count', params);
+  const d = (body.data as { pageviews?: number; visitors?: number } | undefined) ?? {};
+  return { pageviews: Number(d.pageviews ?? 0), visitors: Number(d.visitors ?? 0) };
 }

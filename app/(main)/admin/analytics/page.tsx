@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
-  getDailyTraffic, getTopBy, vercelAnalyticsEnabled,
+  getDailyTraffic, getRangeTotals, getTopBy, vercelAnalyticsEnabled,
   type DayPoint, type DimRow,
 } from '@/lib/vercel-analytics';
 import { getViewer } from '@/lib/viewer';
@@ -116,15 +116,17 @@ export default async function AdminAnalyticsPage({
   let countries: DimRow[] = [];
   let referrers: DimRow[] = [];
   let devices: DimRow[] = [];
+  let totals = { pageviews: 0, visitors: 0 };
 
   if (vercelAnalyticsEnabled) {
     try {
-      [daily, pages, countries, referrers, devices] = await Promise.all([
+      [daily, pages, countries, referrers, devices, totals] = await Promise.all([
         getDailyTraffic(iso(since), iso(until)),
         getTopBy('requestPath', iso(since), iso(until), 12),
         getTopBy('country', iso(since), iso(until), 8),
         getTopBy('referrerHostname', iso(since), iso(until), 8),
         getTopBy('deviceType', iso(since), iso(until), 4),
+        getRangeTotals(iso(since), iso(until)),
       ]);
     } catch (err) {
       console.error('[admin/analytics]', err);
@@ -132,8 +134,11 @@ export default async function AdminAnalyticsPage({
     }
   }
 
-  const totalViews = daily.reduce((s, d) => s + d.pageviews, 0);
-  const totalVisitors = daily.reduce((s, d) => s + d.visitors, 0);
+  // Range totals, not a sum of the daily series: summing daily unique
+  // visitors counted a returning person once per day (Jennifer's "numbers
+  // don't add up", 10-2-26). Views are additive either way.
+  const totalViews = totals.pageviews;
+  const totalVisitors = totals.visitors;
 
   return (
     <div style={{ maxWidth: '980px', margin: '0 auto', padding: '2.5rem 1.5rem 4rem' }}>
