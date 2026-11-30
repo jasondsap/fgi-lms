@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  confirmFileAction, presignFileAction, presignImageAction,
+  confirmFileAction, deleteContentAction, presignFileAction, presignImageAction,
   saveContentAction, setPublishedAction,
 } from '@/components/admin/content-actions';
 import { audioMinutes, fitImage, putToS3, squareCrop } from '@/components/admin/content-upload';
@@ -105,6 +105,7 @@ export default function ContentEditor({
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [notes, setNotes] = useState('');
   const [crop, setCrop] = useState<{ file: File; focus: number; preview: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const payload = useMemo<ContentSaveInput>(() => ({
     title, description, published_date: date,
@@ -160,6 +161,15 @@ export default function ContentEditor({
       ? 'Published — it is live in the library now.'
       : 'Unpublished — it is hidden from the library. Nothing was deleted.');
     router.refresh();
+  }
+
+  async function remove() {
+    setBusy('delete');
+    const result = await deleteContentAction(item.id);
+    if ('error' in result) { setBusy(null); setConfirmDelete(false); say('error', result.error); return; }
+    // Leaving on purpose — don't let the unsaved-changes guard stop it.
+    saved.current = serialized; setDirty(false);
+    router.push('/admin/content?deleted=1');
   }
 
   // --- file upload -----------------------------------------------------------
@@ -661,6 +671,44 @@ export default function ContentEditor({
             </span>
           </span>
         </label>
+      </section>
+
+      {/* Delete */}
+      <section style={{ ...card, borderColor: '#f0c2be' }}>
+        <h2 style={{ ...h2, color: '#b3261e' }}>Delete this {isPodcast ? 'episode' : 'newsletter'}</h2>
+        {published ? (
+          <p style={{ ...hint, margin: 0 }}>
+            This item is live. To take it down, use <strong>Unpublish</strong> at the top — that hides it from the
+            library and keeps everything, so you can fix it and publish again. Once it is unpublished, a Delete
+            button appears here.
+          </p>
+        ) : (
+          <>
+            <p style={hint}>
+              For something made by mistake. Deleting removes the page, its {fileWord} and its “Goes with…” links
+              for good — it cannot be undone. {isPodcast && 'The guest stays on file. '}To fix a mistake rather
+              than start over, just change it above and Save.
+            </p>
+            {confirmDelete ? (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '14px', color: '#b3261e' }}>Delete “{item.title}” permanently?</strong>
+                <button
+                  type="button" disabled={working} onClick={remove}
+                  style={{ ...btn('plain', working), background: '#b3261e', color: '#fff', border: '1px solid #b3261e' }}
+                >
+                  {busy === 'delete' ? 'Deleting…' : 'Yes, delete it'}
+                </button>
+                <button type="button" style={btn('plain', working)} disabled={working} onClick={() => setConfirmDelete(false)}>
+                  Keep it
+                </button>
+              </div>
+            ) : (
+              <button type="button" style={btn('warn', working)} disabled={working} onClick={() => setConfirmDelete(true)}>
+                Delete…
+              </button>
+            )}
+          </>
+        )}
       </section>
     </div>
   );

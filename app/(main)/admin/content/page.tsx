@@ -15,7 +15,9 @@ export const dynamic = 'force-dynamic';
  * users.role = 'admin' only; everyone else 404s. Webinars are not here —
  * each needs a Moodle course build.
  */
-export default async function AdminContentPage() {
+export default async function AdminContentPage(
+  { searchParams }: { searchParams: { deleted?: string } },
+) {
   const viewer = await getViewer();
   if (viewer.role !== 'admin') notFound();
 
@@ -76,6 +78,15 @@ export default async function AdminContentPage() {
         fill in the details, preview the page, and publish when it looks right. Published items can be edited here
         at any time.
       </p>
+
+      {searchParams.deleted && (
+        <div role="status" style={{
+          background: '#eef8f1', border: '1px solid #bfe0c9', color: '#1f6b3a', borderRadius: 'var(--radius-md)',
+          padding: '10px 16px', marginBottom: '14px', fontSize: '14px',
+        }}>
+          Deleted.
+        </div>
+      )}
 
       <ContentCreate nextEpisode={nextEpisode} />
 

@@ -8,14 +8,15 @@
 import { randomUUID } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import {
-  createDraft, getContentRow, isUuid, saveContent, setFileKey, setPublished,
+  countLearnerHistory, createDraft, deleteContent, getContentRow, isUuid, saveContent,
+  setFileKey, setPublished,
 } from '@/lib/admin-content';
 import {
   CONTENT_TYPES, FILE_CONTENT_TYPE, IMAGE_URL, MAX_FILE_BYTES, MONTHS,
   fileKeyFor, newsletterSlug, podcastSlug,
   type ContentSaveInput, type ContentType,
 } from '@/lib/admin-content-shared';
-import { getPresignedUploadUrl, headObject } from '@/lib/s3';
+import { deleteObject, getPresignedUploadUrl, headObject } from '@/lib/s3';
 import { getViewer } from '@/lib/viewer';
 import { AUDIENCE_TAG_LABELS, TOPIC_TAG_LABELS } from '@/types';
 
@@ -182,4 +183,31 @@ export async function presignImageAction(
   const name = `${kind}-${randomUUID()}.${ext}`;
   const url = await getPresignedUploadUrl(`media/presenters/${name}`, contentType);
   return { ok: true, url, path: `/media/presenters/${name}` };
+}
+
+/**
+ * Delete an item made by mistake. Two guards: it must be unpublished first
+ * (so nothing live disappears on one click), and no learner may have a
+ * history with it — an item people have used is taken down with Unpublish,
+ * which keeps their records. The stored file goes too, but only when it sits
+ * at the key this page writes; anything else in the bucket is left alone.
+ */
+export async function deleteContentAction(id: string): Promise<Result> {
+  if (!(await isAdmin()) || !isUuid(id)) return { error: 'Not allowed.' };
+  const row = await getContentRow(id);
+  if (!row) return { error: 'Item not found.' };
+  if (row.published) return { error: 'Unpublish it first, then delete.' };
+  const learners = await countLearnerHistory(id);
+  if (learners > 0) {
+    return {
+      error: `${learners} ${learners === 1 ? 'person has' : 'people have'} already opened or saved this item, so it can’t be deleted — their history would go with it. Leave it unpublished instead.`,
+    };
+  }
+  if (!(await deleteContent(id))) return { error: 'It could not be deleted — refresh and try again.' };
+  const key = fileKeyFor(row.type as ContentType, row.slug);
+  if (row.s3_key === key) {
+    try { await deleteObject(key); } catch (e) { console.error('deleteContentAction: file left in storage', key, e); }
+  }
+  refresh(row.slug);
+  return { ok: true };
 }

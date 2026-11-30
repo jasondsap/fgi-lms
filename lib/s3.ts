@@ -1,7 +1,9 @@
 // =============================================================================
 // S3 client — presigned URL generation for secure PDF downloads
 // =============================================================================
-import { S3Client, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const s3 = new S3Client({
@@ -97,4 +99,9 @@ export async function getObjectBytes(
     if (e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) return null;
     throw e;
   }
+}
+
+/** Remove one object. Used only when an admin deletes a draft they made. */
+export async function deleteObject(s3Key: string): Promise<void> {
+  await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: s3Key }));
 }

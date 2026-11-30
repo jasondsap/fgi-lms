@@ -149,6 +149,35 @@ export async function setFileKey(id: string, s3Key: string): Promise<void> {
   `;
 }
 
+/**
+ * How many learners have a history with this item — views, downloads,
+ * favorites. Deleting the row would erase or orphan that history (the foreign
+ * keys cascade or null out), so anything a learner has touched can only be
+ * unpublished. Admin and staff activity doesn't count: Jennifer opening her
+ * own page must not make her mistake undeletable.
+ */
+export async function countLearnerHistory(id: string): Promise<number> {
+  const rows = await sql`
+    SELECT count(DISTINCT u.id)::int AS n
+    FROM users u
+    WHERE u.role NOT IN ('admin', 'staff')
+      AND (EXISTS (SELECT 1 FROM user_resource_events e WHERE e.resource_id = ${id} AND e.user_id = u.id)
+        OR EXISTS (SELECT 1 FROM user_bookmarks b WHERE b.resource_id = ${id} AND b.user_id = u.id))
+  `;
+  return rows[0].n as number;
+}
+
+/** Delete an UNPUBLISHED row. Visibility, pins and the guest link cascade;
+    the guest's own presenters row is shared and stays. */
+export async function deleteContent(id: string): Promise<boolean> {
+  const rows = await sql`
+    DELETE FROM resources
+    WHERE id = ${id} AND type IN ('newsletter', 'podcast') AND published = FALSE
+    RETURNING id
+  `;
+  return Boolean(rows[0]);
+}
+
 // -----------------------------------------------------------------------------
 // Companion pins — related_resources. A webinar and its same-month newsletter
 // point at each other, so every pin is written and removed in both directions.
