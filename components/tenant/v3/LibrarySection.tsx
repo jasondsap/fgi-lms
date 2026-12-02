@@ -6,7 +6,7 @@ import ResourceGrid from '@/components/library/ResourceGrid';
 import SearchBar from '@/components/library/SearchBar';
 import { getSession } from '@/auth';
 import { getCompletedResourceIds } from '@/lib/progress';
-import { canSeeInternal, getViewer } from '@/lib/viewer';
+import { canSeeAdminOnly, canSeeInternal, getViewer } from '@/lib/viewer';
 import { getPublicResources } from '@/lib/resources';
 import { filterQuery, loadedPages } from '@/lib/query';
 import type { TenantConfig } from '@/lib/tenants';
@@ -81,7 +81,9 @@ export default async function TenantLibrarySection({
     params.per_page = 12 * loaded;
   }
 
-  params.includeInternal = canSeeInternal(await getViewer(), tenant.slug);
+  const viewer = await getViewer();
+  params.includeInternal = canSeeInternal(viewer, tenant.slug);
+  params.includeAdminOnly = canSeeAdminOnly(viewer);
   const data = await getPublicResources(params);
 
   const linkQuery = filterQuery(searchParams);

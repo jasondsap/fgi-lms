@@ -6,7 +6,7 @@ import SearchBar from '@/components/library/SearchBar';
 import { getSession } from '@/auth';
 import { requireSignIn } from '@/lib/lockdown';
 import { getCompletedResourceIds } from '@/lib/progress';
-import { canSeeInternal, getViewer } from '@/lib/viewer';
+import { canSeeAdminOnly, canSeeInternal, getViewer } from '@/lib/viewer';
 import { getPublicResources } from '@/lib/resources';
 import { filterQuery, loadedPages, parseVisibility } from '@/lib/query';
 import type { ResourceListParams, ResourceType, AudienceTag, TopicTag } from '@/types';
@@ -53,7 +53,9 @@ export default async function LibraryPage({ searchParams }: PageProps) {
     ) as TopicTag[];
   }
 
-  params.includeInternal = canSeeInternal(await getViewer(), 'fgi');
+  const viewer = await getViewer();
+  params.includeInternal = canSeeInternal(viewer, 'fgi');
+  params.includeAdminOnly = canSeeAdminOnly(viewer);
   // Staff Only filter — the sidebar group and the filter itself are both
   // limited to viewers who may see internal items (FGI staff and admins).
   params.visibility = parseVisibility(searchParams.visibility);

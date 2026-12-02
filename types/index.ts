@@ -188,6 +188,8 @@ export interface ResourceListParams {
   match?: 'any' | 'all'; // any category match vs all categories must match
   /** Server-only: include `internal` rows (admins / the tenant's own admins). */
   includeInternal?: boolean;
+  /** Server-only: include rows flagged admin-only on this surface (admins). */
+  includeAdminOnly?: boolean;
   /**
    * Staff Only filter (11-27-26): keep only rows tagged Public, Private or
    * Internal. Honoured only alongside `includeInternal` — ignored for learners.

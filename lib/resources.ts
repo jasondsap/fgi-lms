@@ -231,13 +231,18 @@ export async function getPublicResources(
   // be flagged `internal`, which hides the resource from learners on that one
   // surface only. The global resources.internal flag (8-29-26) still hides a
   // row everywhere. Same viewer rule for both — see lib/viewer.ts.
+  //
+  // Admin-only (12-2-26): a visibility row flagged `admin_only` is hidden on
+  // that surface from everyone but admins — staff included. Hidden unless the
+  // caller passes includeAdminOnly (canSeeAdminOnly in lib/viewer.ts).
   const surface = tenant || 'fgi';
   const surfacePh = bind(surface);
   conditions.push(`EXISTS (
       SELECT 1 FROM resource_visibility rv
       JOIN tenants t ON t.id = rv.tenant_id
       WHERE rv.resource_id = resources.id AND t.slug = ${surfacePh}${
-        params.includeInternal ? '' : ' AND rv.internal = FALSE'}
+        params.includeInternal ? '' : ' AND rv.internal = FALSE'}${
+        params.includeAdminOnly ? '' : ' AND rv.admin_only = FALSE'}
     )`);
 
   // Staff Only filter (11-27-26, Jennifer): Public / Private / Internal each
@@ -771,6 +776,9 @@ export async function getCourseResource(slug: string): Promise<CourseResource | 
  * on this surface, 9-10-26) count as not visible unless the caller passes
  * `includeInternal` — i.e. canSeeInternal(viewer, surface) from lib/viewer.ts.
  * The two fragments are constants; slug and surface bind as $1/$2.
+ *
+ * Rows flagged `admin_only` on the surface (12-2-26) never count as visible
+ * here: every caller lets admins bypass this check, and nobody else may see them.
  */
 export async function isVisibleOnSurface(
   slug: string, surfaceKey: string, includeInternal = false,
@@ -784,6 +792,7 @@ export async function isVisibleOnSurface(
           JOIN tenants t ON t.id = rv.tenant_id
           WHERE rv.resource_id = r.id AND t.slug = $2
             ${includeInternal ? '' : 'AND rv.internal = FALSE'}
+            AND rv.admin_only = FALSE
         )
       LIMIT 1`,
     [slug, surfaceKey],

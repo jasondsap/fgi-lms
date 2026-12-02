@@ -79,3 +79,13 @@ export function canSeeInternal(viewer: Viewer, surface: string): boolean {
   if (viewer.role === 'staff' && surface === 'fgi') return true;
   return viewer.role === 'tenant_admin' && viewer.tenantSlug === surface;
 }
+
+/**
+ * May this viewer see `admin_only` rows (resource_visibility.admin_only,
+ * 12-2-26)? Admins only — the level above `internal`, which FGI staff and a
+ * portal's own Portal Admin can always see. First use: the RCOE newsletters
+ * and Cultural Humility on the FGI library.
+ */
+export function canSeeAdminOnly(viewer: Viewer): boolean {
+  return viewer.role === 'admin';
+}

@@ -8,7 +8,7 @@ import LatestHighlights, { type HighlightTile } from '@/components/home/LatestHi
 import ContactButton from '@/components/layout/ContactButton';
 import { getSession } from '@/auth';
 import { getCompletedResourceIds } from '@/lib/progress';
-import { canSeeInternal, getViewer } from '@/lib/viewer';
+import { canSeeAdminOnly, canSeeInternal, getViewer } from '@/lib/viewer';
 import { getFeaturedHighlight, getLatestByType, getPublicResources } from '@/lib/resources';
 import { filterQuery, loadedPages, parseVisibility } from '@/lib/query';
 import type { ResourceListParams, ResourceType, AudienceTag, TopicTag } from '@/types';
@@ -61,7 +61,9 @@ export default async function HomePage({ searchParams }: PageProps) {
   }
 
   // Call DB directly — no internal HTTP fetch
-  params.includeInternal = canSeeInternal(await getViewer(), 'fgi');
+  const viewer = await getViewer();
+  params.includeInternal = canSeeInternal(viewer, 'fgi');
+  params.includeAdminOnly = canSeeAdminOnly(viewer);
   // Staff Only filter — the sidebar group and the filter itself are both
   // limited to viewers who may see internal items (FGI staff and admins).
   params.visibility = parseVisibility(searchParams.visibility);
