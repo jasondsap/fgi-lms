@@ -288,7 +288,7 @@ export default async function MonthlyReportPage({
         <div role="alert" style={{ ...CARD, padding: '12px 16px', borderLeft: '4px solid #b3261e', fontSize: '13.5px', marginBottom: '10px' }}>{trafficError}</div>
       )}
       <Table minWidth="640px" head={<SplitHead scope={scope} first="Metric" />}>
-        <SplitRow scope={scope} label="Site visitors" note="Vercel — browsers, signed in or not, each counted once for the period; always by page address" split={trafficSplit(r.traffic, 'visitors')} />
+        <SplitRow scope={scope} label="Site visitors" note="Vercel — browsers, signed in or not, each counted once per day and the days added up; always by page address" split={trafficSplit(r.traffic, 'visitors')} />
         <SplitRow scope={scope} label="Page views" note="Vercel — always by page address" split={trafficSplit(r.traffic, 'pageviews')} />
         <SplitRow scope={scope} label="New registrations" note="By the site registered through" split={r.registrations.total} />
         <SplitRow scope={scope} label="Active accounts" note="Signed-in learners with any logged action; Total counts a person once" split={r.activity.activeUsers} />

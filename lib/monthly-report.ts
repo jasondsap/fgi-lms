@@ -11,8 +11,10 @@
 //   • FGI staff and admin accounts are excluded from EVERY number here.
 //   • "Completions" are completed Moodle courses (user_course_progress), never
 //     the per-video 'complete' events the certification mirror writes.
-//   • Vercel traffic stays in, split by path prefix, with a true monthly
-//     unique-visitor count rather than a sum of daily uniques.
+//   • Vercel traffic stays in, split by path prefix. Visitors are daily
+//     uniques added up — Vercel's visitor id resets each day, so visits/count
+//     for a range equals the sum of the days (12-3-26 probe; the first cut
+//     assumed a true monthly unique count).
 // Every query is bounded by [since, until) in UTC. Data origins (the page
 // repeats them): view history starts 8-29-26, share/download 9-17-26,
 // podcast 'play' 10-1-26; registrations, evaluations and course completions
@@ -282,7 +284,7 @@ export interface ActivitySection {
 export interface TrafficTotals { pageviews: number; visitors: number }
 
 export interface TrafficSection {
-  /** Per-portal path-prefix totals plus the site-wide total (visitors de-duplicated by Vercel). */
+  /** Per-portal path-prefix totals plus the site-wide total (visitors de-duplicated by Vercel within a day). */
   totals: Record<Surface | 'total', TrafficTotals>;
   devices: DimRow[];
   topPages: DimRow[];
@@ -375,7 +377,8 @@ const REPORT_DEFINITIONS_REST: Array<{ term: string; definition: string }> = [
   {
     term: 'Total',
     definition: 'Counts of things (views, downloads, shares, plays, completions, registrations, responses) add across the three columns. '
-      + 'Counts of people (site visitors, active accounts, evaluation respondents) count each person once, so Total can be less than the sum of the columns when someone used more than one portal.',
+      + 'Counts of people (active accounts, evaluation respondents) count each person once, so Total can be less than the sum of the columns when someone used more than one portal. '
+      + 'Site visitors work the same way within a day: a browser that opens two portals on one day is in both columns and once in Total.',
   },
   {
     term: 'Staff and admin accounts',
@@ -383,7 +386,7 @@ const REPORT_DEFINITIONS_REST: Array<{ term: string; definition: string }> = [
   },
   {
     term: 'Site visitors / Page views',
-    definition: 'From Vercel Web Analytics. Counts browsers, signed in or not, including landing pages. A visitor is counted once for the whole month. '
+    definition: 'From Vercel Web Analytics. Counts browsers, signed in or not, including landing pages. A visitor is counted once per day, and the days are added up: someone who comes on three different days counts three times, so this is not a count of unique people for the period. '
       + 'Portal columns are by page address (/colorado…, /scarr…); everything else is FGI. Admin pages are left out. Not comparable to account counts.',
   },
   {

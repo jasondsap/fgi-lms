@@ -69,7 +69,12 @@ export async function getTopBy(
   limit = 10,
   filter?: string,
 ): Promise<DimRow[]> {
-  const params: Record<string, string> = { since, until, by: dimension, limit: String(limit) };
+  // A date-only `until` on a dimension breakdown stops after the first hour
+  // (00:00 UTC) of that day, unlike visits/count and by=day, which take the
+  // whole day (12-3-26 probe: November's device rows came up one day short of
+  // the Summary). Spell out the end of the day so the breakdowns match.
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(until) ? `${until}T23:59:59Z` : until;
+  const params: Record<string, string> = { since, until: end, by: dimension, limit: String(limit) };
   if (filter) params.filter = filter;
   const body = await query('visits/aggregate', params);
   const rows = (body.data as Array<Record<string, unknown>>) ?? [];
@@ -81,9 +86,10 @@ export async function getTopBy(
 }
 
 /**
- * Total pageviews and unique visitors for a date range, optionally narrowed
- * by an OData filter (10-2-26, monthly report). Unlike summing the daily
- * series, this counts a returning visitor once for the whole range. Both
+ * Total pageviews and visitors for a date range, optionally narrowed by an
+ * OData filter (10-2-26, monthly report). Visitors are daily uniques added
+ * up: the result equals the sum of the daily series, so a visitor returning
+ * on another day counts again (12-3-26 probe, Sept–Nov 2026). Both
  * dates are inclusive. Filter subjects Vercel accepts include requestPath,
  * country, deviceType, referrerHostname — e.g. `startswith(requestPath, '/scarr')`.
  */

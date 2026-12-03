@@ -43,7 +43,7 @@ export function monthlyReportTables(r: MonthlyReport, scope: ReportScope = 'all'
       meta('Portal columns counted by', byHome ? 'Registrant (home portal)' : 'Where it happened',
         byHome ? 'Everything a person does counts under the site they registered through' : 'Activity counts under the portal it happened on'),
       meta('Generated', new Date(r.generatedAt)),
-      ['Site visitors (Vercel)', ...splitCells(trafficSplit(r.traffic, 'visitors')), t ? 'Browsers, not accounts; each counted once for the period. Always by page address' : 'Vercel analytics unavailable'],
+      ['Site visitors (Vercel)', ...splitCells(trafficSplit(r.traffic, 'visitors')), t ? 'Browsers, not accounts; each counted once per day and the days added up. Always by page address' : 'Vercel analytics unavailable'],
       ['Page views (Vercel)', ...splitCells(trafficSplit(r.traffic, 'pageviews')), 'Always by page address'],
       ['New registrations', ...splitCells(r.registrations.total), `By site registered through. Staff/admin accounts excluded: ${r.registrations.excludedStaff}`],
       ['Active accounts', ...splitCells(r.activity.activeUsers), 'Learners with any logged action; Total counts a person once'],

@@ -34,7 +34,7 @@ Rules:
 - Lead with the answer and the number. Then one or two short sentences of context if useful. No preamble.
 - When you compare or add numbers, show the figures you used so the reader can check them against the page.
 - Use the report's own names: FGI, CARR (the Colorado portal) and SCARR (the South Carolina portal). Say which period and which counting method the numbers are for when it matters.
-- Respect the definitions. In particular: counts of people in a Total are de-duplicated and can be less than the sum of the portal columns; "I am a" categories are multi-select and add past the number of people; site visitors come from a different system than accounts and are not comparable to them.
+- Respect the definitions. In particular: counts of people in a Total are de-duplicated and can be less than the sum of the portal columns; "I am a" categories are multi-select and add past the number of people; site visitors come from a different system than accounts and are not comparable to them, and they are daily visitors added up (a browser returning on another day counts again), not unique people for the period.
 - Plain text only, American English, no markdown symbols. Keep it under 150 words unless a list of items is asked for.`;
 
 const SCHEMA = {
