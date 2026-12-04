@@ -117,11 +117,13 @@ const DATE_FIELD: React.CSSProperties = {
  * counted, and Jennifer's two standing reports as one-click presets. All
  * plain links and one GET form, so the page stays server-rendered.
  */
-function Controls({ req }: { req: ReportRequest }) {
+function Controls({ req, boxes }: { req: ReportRequest; boxes: boolean }) {
   const { window: w, by, scope } = req;
   const base = '/admin/reports/monthly';
-  const to = (change: Partial<ReportRequest>) => `${base}?${reportQuery({ ...req, ...change })}`;
-  const month = (key: string) => `${base}?${reportQuery({ ...req, window: { ...w, key, range: undefined } })}`;
+  // The evaluations layout is a display choice, so it rides along on every link.
+  const keep: Record<string, string> = boxes ? { ev: 'boxes' } : {};
+  const to = (change: Partial<ReportRequest>) => `${base}?${reportQuery({ ...req, ...change }, keep)}`;
+  const month = (key: string) => `${base}?${reportQuery({ ...req, window: { ...w, key, range: undefined } }, keep)}`;
   const preset = (k: ReportPreset) => to({ by: REPORT_PRESETS[k].by, scope: REPORT_PRESETS[k].scope });
   const isPreset = (k: ReportPreset) => by === REPORT_PRESETS[k].by && scope === REPORT_PRESETS[k].scope;
   const row: React.CSSProperties = { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' };
@@ -155,6 +157,7 @@ function Controls({ req }: { req: ReportRequest }) {
         <span style={CTRL_LABEL}>Date range</span>
         {by === 'home' && <input type="hidden" name="by" value="home" />}
         {scope !== 'all' && <input type="hidden" name="scope" value={scope} />}
+        {boxes && <input type="hidden" name="ev" value="boxes" />}
         <input type="date" name="from" required defaultValue={w.range?.from ?? w.since} aria-label="From" style={DATE_FIELD} />
         <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>to</span>
         <input type="date" name="to" required defaultValue={w.range?.to ?? w.lastDay} aria-label="To" style={DATE_FIELD} />
@@ -216,11 +219,14 @@ const Portal = ({ s }: { s: Surface }) => <span style={PORTAL_PILL}>{SURFACE_LAB
  */
 export default async function MonthlyReportPage({
   searchParams,
-}: { searchParams: { month?: string; from?: string; to?: string; by?: string; scope?: string } }) {
+}: { searchParams: { month?: string; from?: string; to?: string; by?: string; scope?: string; ev?: string } }) {
   const viewer = await getViewer();
   if (viewer.role !== 'admin' || !viewer.userId) notFound();
 
   const req = parseReportRequest(searchParams);
+  const boxes = searchParams.ev === 'boxes';
+  const evHref = (asBoxes: boolean) =>
+    `/admin/reports/monthly?${reportQuery(req, asBoxes ? { ev: 'boxes' } : {})}#evaluations`;
   const { window: month, scope } = req;
   const cols = scopeSurfaces(scope);
   const [r, subscribed] = await Promise.all([
@@ -242,7 +248,8 @@ export default async function MonthlyReportPage({
   const otherTexts = r.registrations.otherTexts.filter((x) => cols.includes(x.surface));
   const evalItems = r.evaluations.byItem.filter((x) => cols.includes(x.surface));
   const evalComments = r.evaluations.comments.filter((x) => cols.includes(x.surface));
-  const evalResponses = scope === 'all' ? ev.total.responses : ev[scope].responses;
+  const evCol: Surface | 'total' = scope === 'all' ? 'total' : scope;
+  const evalResponses = ev[evCol].responses;
   const portalHead = byHome ? 'Home portal' : 'Portal';
   const showCross = scope === 'all' || scope === 'fgi';
   const cross = r.crossPortal;
@@ -273,7 +280,7 @@ export default async function MonthlyReportPage({
         </div>
       </div>
 
-      <Controls req={req} />
+      <Controls req={req} boxes={boxes} />
       <MonthlyReportMail
         query={reportQuery(req)}
         presets={(Object.keys(REPORT_PRESETS) as ReportPreset[]).map((k) => ({ key: k, label: REPORT_PRESETS[k].label }))}
@@ -373,9 +380,46 @@ export default async function MonthlyReportPage({
       </p>
 
       {/* ── Evaluations ── */}
-      <SectionTitle>Evaluations</SectionTitle>
+      <SectionTitle aside={evalResponses > 0 && (
+        <span className="no-print" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+          <span style={MUTED}>View</span>
+          <Link href={evHref(false)} scroll={false} style={pill(!boxes)} aria-current={!boxes ? 'true' : undefined}>Table</Link>
+          <Link href={evHref(true)} scroll={false} style={pill(boxes)} aria-current={boxes ? 'true' : undefined}>Boxes</Link>
+        </span>
+      )}>
+        <span id="evaluations">Evaluations</span>
+      </SectionTitle>
       {evalResponses === 0 ? <Empty>No evaluations submitted {period}.</Empty> : (
         <>
+          {boxes ? (
+            <>
+              <p style={{ ...MUTED, margin: '0 0 8px' }}>
+                {[
+                  [evSplit('responses'), 'responses'], [evSplit('users'), 'people'], [evSplit('items'), 'items'],
+                  [evSplit('may_contact'), 'may be contacted'], [evSplit('with_text'), 'wrote comments'],
+                ].map(([sp, label]) => `${nf.format((sp as Split)[evCol])} ${label}`).join(' · ')}
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
+                {RATING_ITEMS.map((i) => {
+                  const sp = ratingSplit(i.key);
+                  return (
+                    <div key={i.key} style={{ ...CARD, padding: '14px 16px' }}>
+                      <div style={{ fontSize: '26px', fontWeight: 700, color: 'var(--fgi-navy)', lineHeight: 1.1 }}>
+                        {ratingFmt(sp[evCol])}
+                        <span style={{ fontSize: '12.5px', fontWeight: 400, color: 'var(--text-muted)' }}> / 10</span>
+                      </div>
+                      <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.45, marginTop: '6px' }}>{i.prompt}</div>
+                      {scope === 'all' && (
+                        <div style={{ ...MUTED, fontSize: '12px', marginTop: '8px' }}>
+                          {cols.map((s) => `${SURFACE_LABEL[s]} ${ratingFmt(sp[s])}`).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
           <Table minWidth="640px" head={<SplitHead scope={scope} first="Average rating (0–10)" />}>
             {RATING_ITEMS.map((i) => <SplitRow scope={scope} key={i.key} label={i.prompt} split={ratingSplit(i.key)} fmt={ratingFmt} />)}
             <SplitRow scope={scope} label="Responses" split={evSplit('responses')} />
@@ -384,6 +428,7 @@ export default async function MonthlyReportPage({
             <SplitRow scope={scope} label="May be contacted" muted split={evSplit('may_contact')} />
             <SplitRow scope={scope} label="Wrote comments" muted split={evSplit('with_text')} />
           </Table>
+          )}
 
           <h3 style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-secondary)', margin: '14px 0 6px' }}>By item</h3>
           <Table minWidth="760px" head={<>
