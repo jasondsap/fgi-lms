@@ -217,17 +217,31 @@ export default async function CourseDetail(
               </div>
             )}
 
-            {/* Certificate panel. The mockup also promises an emailed
-                certificate and a download link; neither exists yet
-                (docs/CLAUDE.md §6ab), so that paragraph is held back rather
-                than shipped as a promise we can't keep. */}
+            {/* Certificate panel. Wording is Jennifer's (10-19-26 email): how to
+                earn the certificate and the two places to download it. */}
             {inMoodle && (
               <div style={PANEL}>
                 <div style={PANEL_TITLE}>Certificate of Completion Details</div>
                 <p style={PANEL_TEXT}>
-                  To earn a Certificate of Completion, all required activities need to be
-                  completed successfully, including any knowledge checks and evaluations.
+                  To earn a Certificate of Completion, you will need to successfully complete
+                  all required course activities, including any knowledge checks and evaluations.
                 </p>
+                <p style={{ ...PANEL_TEXT, marginTop: '1rem' }}>
+                  Once completed, you can access and download your certificate in either of
+                  the following ways:
+                </p>
+                <ul style={{ ...PANEL_TEXT, margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
+                  <li>
+                    <strong>Within the course:</strong> Click &ldquo;Download Your
+                    Certificate&rdquo; on the left side of the course content bar after the
+                    &ldquo;Evaluation&rdquo; section.
+                  </li>
+                  <li style={{ marginTop: '0.5rem' }}>
+                    <strong>From your profile:</strong> Click your profile circle in the
+                    upper-right corner, select &ldquo;My Resources,&rdquo; scroll to the
+                    &ldquo;Completed&rdquo; section, and click &ldquo;View certificate.&rdquo;
+                  </li>
+                </ul>
               </div>
             )}
 
