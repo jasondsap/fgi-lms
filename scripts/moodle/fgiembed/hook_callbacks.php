@@ -228,6 +228,15 @@ JS;
      */
     private static function pdfjs(): string {
         return <<<'JS'
+// Links inside a PDF open in a new tab (Jennifer, 12-9-26). The bundled viewer
+// defaults to target=_top when it is framed, which replaces the whole Learning
+// Center page with the outside site. The viewer announces itself on THIS
+// document (its same-origin parent) just before it starts; 2 = LinkTarget.BLANK.
+document.addEventListener('webviewerloaded', function (e) {
+    try {
+        e.detail.source.PDFViewerApplicationOptions.set('externalLinkTarget', 2);
+    } catch (err) {}
+});
 document.addEventListener('DOMContentLoaded', function() {
     var viewer = location.origin + '/local/fgiembed/pdfjs/web/viewer.html?file=';
     var frag = '#toolbar=0&navpanes=0&view=FitH';
