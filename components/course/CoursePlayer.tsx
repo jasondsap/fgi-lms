@@ -1,11 +1,12 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import EvaluationForm from '@/components/resource/EvaluationForm';
 import AcknowledgmentForm from '@/components/course/AcknowledgmentForm';
 import { EVALUATION_INTRO, EVALUATION_THANKS } from '@/lib/evaluation-items';
 import type { CourseAcknowledgment } from '@/lib/acknowledgment-items';
+import { refreshMoodleLogin } from '@/components/course/sso-actions';
 
 export interface PlayerModule {
   cmid: number;
@@ -60,6 +61,10 @@ interface Props {
   accent?: string;
   sections: PlayerSection[];
   initialSrc: string; // one-time SSO login URL → first activity
+  /** When `initialSrc` was minted (ms). The link is single-use and lives 60
+      seconds, so a player mounted from an old copy of this page (browser
+      Back, a restored tab) must ask for a new one instead of replaying it. */
+  initialSrcAt: number;
   initialCmid: number;
 }
 
@@ -73,17 +78,29 @@ const MODNAME_LABELS: Record<string, string> = {
   customcert: 'Certificate',
 };
 
+/** Comfortably inside the 60-second life of a one-time sign-in link. */
+const SSO_LINK_FRESH_MS = 45_000;
+/** Re-sign-in attempts allowed inside RELOGIN_WINDOW_MS before giving up. */
+const RELOGIN_MAX = 3;
+const RELOGIN_WINDOW_MS = 120_000;
+
 const groupModules = (g: PlayerGroup): PlayerModule[] =>
   g.lead ? [g.lead, ...g.items] : g.items;
 
 export default function CoursePlayer({
-  title, slug, basePath, sections, initialSrc, initialCmid,
+  title, slug, basePath, sections, initialSrc, initialSrcAt, initialCmid,
   siteEvaluation = false, acknowledgment, surfaceKey = 'fgi', accent = 'var(--fgi-blue)',
 }: Props) {
   const router = useRouter();
   // iframe src lives in state so server refreshes (which mint a new one-time
-  // login URL) never reload the running activity
-  const [iframeSrc, setIframeSrc] = useState(initialSrc);
+  // login URL) never reload the running activity. A stale link is never
+  // loaded: replaying one makes Moodle sign the learner OUT and show its own
+  // login form (12-8-26, Tramara's ticket) — the mount effect below fetches a
+  // fresh link instead.
+  const [staleOnMount] = useState(() => Date.now() - initialSrcAt > SSO_LINK_FRESH_MS);
+  const [iframeSrc, setIframeSrc] = useState(staleOnMount ? 'about:blank' : initialSrc);
+  // Set when the Moodle session could not be restored without the learner.
+  const [sessionLost, setSessionLost] = useState<null | 'signed_out' | 'error'>(null);
   const [activeCmid, setActiveCmid] = useState(initialCmid);
   // Collapsed groups only — everything starts expanded, so a group added by a
   // later course edit is visible rather than silently folded away.
@@ -108,6 +125,58 @@ export default function CoursePlayer({
   const [showAck, setShowAck] = useState(() => !!initialModule && isSiteAck(initialModule));
   const [ackDone, setAckDone] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  // ── Moodle session keep-alive ──────────────────────────────────────────
+  // The activity the frame should be on, for a re-sign-in to land back on.
+  const activeUrlRef = useRef(initialModule?.url ?? '');
+  const reloginBusy = useRef(false);
+  const reloginTimes = useRef<number[]>([]);
+  const moodleOrigin = useMemo(() => {
+    try { return new URL(initialSrc).origin; } catch { return ''; }
+  }, [initialSrc]);
+
+  const relogin = useCallback(async () => {
+    if (reloginBusy.current) return;
+    const now = Date.now();
+    reloginTimes.current = reloginTimes.current.filter((t) => now - t < RELOGIN_WINDOW_MS);
+    // Something is refusing the sign-in repeatedly — stop looping and say so.
+    if (reloginTimes.current.length >= RELOGIN_MAX) { setSessionLost('error'); return; }
+    reloginTimes.current.push(now);
+    reloginBusy.current = true;
+    try {
+      const res = await refreshMoodleLogin(activeUrlRef.current);
+      if (res.ok) {
+        setSessionLost(null);
+        setIframeSrc(res.url);
+      } else {
+        setSessionLost(res.reason);
+      }
+    } catch {
+      setSessionLost('error');
+    } finally {
+      reloginBusy.current = false;
+    }
+  }, []);
+
+  // Mounted from an old copy of the page: get a working link before loading.
+  useEffect(() => {
+    if (staleOnMount) relogin();
+  }, [staleOnMount, relogin]);
+
+  // local_fgiembed (1.5.0) posts this from any page it renders inside the
+  // frame for a learner who is not signed in to Moodle — session timed out,
+  // sign-in link refused — instead of showing Moodle's login form.
+  useEffect(() => {
+    if (!moodleOrigin) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== moodleOrigin) return;
+      if (e.source !== iframeRef.current?.contentWindow) return;
+      const d = e.data as { source?: string; type?: string } | null;
+      if (d?.source === 'fgiembed' && d.type === 'login-required') relogin();
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [moodleOrigin, relogin]);
   // Only completion-tracked modules count toward progress — a certificate or
   // reference link with no tracking would otherwise hold the bar under 100%.
   const trackedModules = allModules.filter((m) => m.completion > 0);
@@ -130,6 +199,7 @@ export default function CoursePlayer({
 
   const openModule = (m: PlayerModule) => {
     setActiveCmid(m.cmid);
+    activeUrlRef.current = m.url;
     if (isSiteEval(m)) {
       // The Learning Center survey renders in the pane — Moodle's feedback
       // UI is never shown (Jennifer, 8-30).
@@ -435,6 +505,33 @@ export default function CoursePlayer({
             </div>
           );
         })()}
+        {sessionLost && (
+          <div role="alert" style={{
+            position: 'absolute', inset: 0, zIndex: 6, background: '#ffffff',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem 1.5rem',
+          }}>
+            <div style={{ maxWidth: '460px', textAlign: 'center' }}>
+              <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 10px' }}>
+                {sessionLost === 'signed_out' ? 'You have been signed out' : 'We could not reconnect to your course'}
+              </h2>
+              <p style={{ fontSize: '15px', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 18px' }}>
+                {sessionLost === 'signed_out'
+                  ? 'Reload this page and sign in again to pick up where you left off. Your progress is saved.'
+                  : 'Reload this page to pick up where you left off. Your progress is saved.'}
+              </p>
+              <button
+                onClick={() => window.location.reload()}
+                style={{
+                  padding: '10px 22px', borderRadius: 'var(--radius-md, 8px)', border: 'none',
+                  background: accent, color: '#ffffff', fontFamily: 'inherit',
+                  fontSize: '15px', fontWeight: 700, cursor: 'pointer',
+                }}
+              >
+                Reload page
+              </button>
+            </div>
+          </div>
+        )}
         <iframe
           ref={iframeRef}
           src={iframeSrc}

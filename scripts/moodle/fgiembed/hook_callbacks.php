@@ -40,6 +40,13 @@ class hook_callbacks {
         if (!self::is_embedded()) {
             return;
         }
+        // A learner who is not signed in to Moodle must never meet Moodle's
+        // own login form inside the player — their Learning Center password
+        // does not open it (12-8-26, ticket "Logging in"). Tell the player,
+        // which fetches a fresh sign-in link and reloads the activity.
+        if (!isloggedin() || isguestuser()) {
+            $hook->add_html('<script id="fgiembed-relogin">' . self::relogin() . '</script>');
+        }
         $hook->add_html('<style id="fgiembed">' . self::css() . '</style>');
         $hook->add_html('<script id="fgiembed-pdf">' . self::pdfjs() . '</script>');
         $hook->add_html('<script id="fgiembed-extlinks">' . self::extlinks() . '</script>');
@@ -65,6 +72,34 @@ class hook_callbacks {
             }
         }
     });
+})();
+JS;
+    }
+
+    /**
+     * Session rescue (1.5.0). Runs on any page rendered inside the player's
+     * iframe for a visitor who is not signed in: the login page after a
+     * session timeout, or auth_userkey's error page when a one-time sign-in
+     * link is replayed (which also signs the learner out). The player
+     * (components/course/CoursePlayer.tsx) listens for the message, asks the
+     * site for a new link and reloads the activity. The page itself is hidden
+     * so the login form is never offered; the notice is the fallback if the
+     * player does not answer. Top-level pages are untouched, so staff still
+     * sign in to Moodle normally.
+     */
+    private static function relogin(): string {
+        return <<<'JS'
+(function () {
+    if (window.parent === window) { return; }
+    try {
+        window.parent.postMessage({source: 'fgiembed', type: 'login-required'}, '*');
+    } catch (e) {}
+    var css = document.createElement('style');
+    css.textContent = 'body > * { display: none !important; } ' +
+        'body::before { content: "Reconnecting to your course... If this message stays, reload the page."; ' +
+        'display: block; padding: 3rem 1.5rem; text-align: center; color: #333; ' +
+        'font: 16px/1.5 "Open Sans", Arial, sans-serif; }';
+    document.head.appendChild(css);
 })();
 JS;
     }

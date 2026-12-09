@@ -40,8 +40,43 @@ class hook_callbacks {
         if (!self::is_embedded()) {
             return;
         }
+        // A learner who is not signed in to Moodle must never meet Moodle's
+        // own login form inside the player — their Learning Center password
+        // does not open it (12-8-26, ticket "Logging in"). Tell the player,
+        // which fetches a fresh sign-in link and reloads the activity.
+        if (!isloggedin() || isguestuser()) {
+            $hook->add_html('<script id="fgiembed-relogin">' . self::relogin() . '</script>');
+        }
         $hook->add_html('<style id="fgiembed">' . self::css() . '</style>');
         $hook->add_html('<script id="fgiembed-pdf">' . self::pdfjs() . '</script>');
+    }
+
+    /**
+     * Session rescue (1.5.0). Runs on any page rendered inside the player's
+     * iframe for a visitor who is not signed in: the login page after a
+     * session timeout, or auth_userkey's error page when a one-time sign-in
+     * link is replayed (which also signs the learner out). The player
+     * (components/course/CoursePlayer.tsx) listens for the message, asks the
+     * site for a new link and reloads the activity. The page itself is hidden
+     * so the login form is never offered; the notice is the fallback if the
+     * player does not answer. Top-level pages are untouched, so staff still
+     * sign in to Moodle normally.
+     */
+    private static function relogin(): string {
+        return <<<'JS'
+(function () {
+    if (window.parent === window) { return; }
+    try {
+        window.parent.postMessage({source: 'fgiembed', type: 'login-required'}, '*');
+    } catch (e) {}
+    var css = document.createElement('style');
+    css.textContent = 'body > * { display: none !important; } ' +
+        'body::before { content: "Reconnecting to your course... If this message stays, reload the page."; ' +
+        'display: block; padding: 3rem 1.5rem; text-align: center; color: #333; ' +
+        'font: 16px/1.5 "Open Sans", Arial, sans-serif; }';
+    document.head.appendChild(css);
+})();
+JS;
     }
 
     /**
@@ -268,6 +303,20 @@ body { padding-top: 0 !important; }
 /* Give the activity a little breathing room now the chrome is gone. */
 #region-main { border: none !important; }
 #topofscroll { margin-top: 0 !important; }
+
+/* --- Certificate page (mod_customcert) -------------------------------------
+   The "Recipients: N" heading, group selector, report table (or its
+   "Nothing to display" notice) and "Download all" button render only for
+   accounts holding mod/customcert:viewreport — staff. Learners never get
+   them, but staff previewing a course through the player should see what a
+   learner sees (Jason, 9-2-26). The learner-facing pieces — the
+   "Received date" box and the "View certificate" button — are untouched. */
+body#page-mod-customcert-view #region-main h3,
+body#page-mod-customcert-view #mod-customcert-report-table,
+body#page-mod-customcert-view #region-main .groupselector,
+body#page-mod-customcert-view #region-main .paging,
+body#page-mod-customcert-view #region-main .alert-info,
+body#page-mod-customcert-view #region-main form:has(input[name="downloadall"]) { display: none !important; }
 CSS;
     }
 }

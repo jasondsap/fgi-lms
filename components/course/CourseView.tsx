@@ -326,6 +326,7 @@ export default async function CourseView(
       basePath={surface.basePath}
       sections={playerSections}
       initialSrc={initialSrc}
+      initialSrcAt={Date.now()}
       initialCmid={firstModule.cmid}
       siteEvaluation={usesSiteEvaluation(courseId)}
       acknowledgment={ackConfig ? {
